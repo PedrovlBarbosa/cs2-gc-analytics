@@ -37,7 +37,12 @@ jobs:
           fi
 
       - name: Sincronizar Jogos Recentes
-        run: python sync_now.py
+        run: |
+          if [ -f config.json ]; then
+            python sync_now.py
+          else
+            echo "config.json ausente; pulando sync_now.py e seguindo com o banco atual."
+          fi
 
       - name: Commit e Push do Banco Atualizado
         run: |
