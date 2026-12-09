@@ -37,6 +37,8 @@ jobs:
           fi
 
       - name: Sincronizar Jogos Recentes
+        env:
+          LEETIFY_API_KEY: ${{ secrets.LEETIFY_API_KEY }}
         run: |
           if [ -f config.json ]; then
             python sync_now.py

@@ -39,13 +39,17 @@ def get_leetify_headers() -> Dict[str, str]:
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
     }
-    try:
-        from collector import load_config
-        cfg = load_config()
-        if "leetify_api_key" in cfg:
-            headers['Authorization'] = f"Bearer {cfg['leetify_api_key']}"
-    except Exception:
-        pass
+    api_key = os.environ.get("LEETIFY_API_KEY", "").strip()
+    if not api_key:
+        try:
+            from collector import load_config
+            cfg = load_config()
+            api_key = str(cfg.get("leetify_api_key", "")).strip()
+        except Exception:
+            api_key = ""
+    if api_key:
+        headers['Authorization'] = f"Bearer {api_key}"
+        headers['_leetify_key'] = api_key
     return headers
 
 def fetch_player_steam_matches(steam_id: str) -> List[Dict[str, Any]]:
@@ -266,8 +270,8 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
                 m_id = f"steam_{raw_m.get('id')}"
 
                 if not force_all and (m_id in known_ids or str(m_id) in known_ids):
-                    # Se não é force_all, para no primeiro jogo Steam já salvo
-                    break
+                    # Pula partida Steam já salva, mas continua para enriquecer partidas GC seguintes
+                    continue
 
                 if ds == 'matchmaking':
                     match_type = 'premier'
