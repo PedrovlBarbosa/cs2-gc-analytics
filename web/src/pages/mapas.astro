@@ -1,0 +1,323 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import mapsData from '../data/maps.json';
+
+const initialPlatform = 'TODOS';
+const initialMonth = 'ALL';
+const slices = mapsData.slices as Record<string, Array<Record<string, any>>>;
+const maps = slices[`${initialPlatform}::${initialMonth}`] ?? [];
+const initialMonths = (mapsData.monthsByPlatform as Record<string, string[]>)[initialPlatform] ?? [];
+
+const qualified = maps.filter((m) => Number(m.matches || 0) >= 5);
+const bestMap = [...(qualified.length ? qualified : maps)].sort((a, b) => Number(b.win_rate || 0) - Number(a.win_rate || 0))[0] ?? null;
+const worstMap = [...(qualified.length ? qualified : maps)].sort((a, b) => Number(a.win_rate || 0) - Number(b.win_rate || 0))[0] ?? null;
+const mostPlayed = maps[0] ?? null;
+
+const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
+const tierCls = (t: string) => (t === 'N/A' ? 'tier-NA' : `tier-${t}`);
+---
+
+<Layout title="Análise de Mapas — CS2 Discordial">
+  <NavBar active="mapas" />
+  <main class="page-shell">
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Aba 6</div>
+        <h1 class="hero-title">Análise de Mapas</h1>
+        <p class="hero-subtitle">Win Rate, Tier S–D, volume de jogos e desempenho por mapa do squad.</p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange" id="map-pill-period">Todo o Histórico Consolidado</span>
+        <span class="pill pill-sky" id="map-pill-platform">Todas as Plataformas</span>
+      </div>
+    </header>
+
+    <section class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">Plataforma</span>
+        <div class="segmented" role="group" aria-label="Plataforma">
+          <button type="button" class="seg-btn is-active" data-platform="TODOS">Todas</button>
+          <button type="button" class="seg-btn" data-platform="GC">Gamers Club</button>
+          <button type="button" class="seg-btn" data-platform="STEAM">Steam</button>
+        </div>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label" for="map-month-select">Período</label>
+        <select id="map-month-select" class="month-select">
+          <option value="ALL" selected>Todo o Histórico (Acumulado)</option>
+          {initialMonths.map((m) => <option value={m}>{m}</option>)}
+        </select>
+        <span class="perf-badge mono" id="map-perf-badge">SSR estático • 0 ms</span>
+      </div>
+    </section>
+
+    <section class="highlight-grid">
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Melhor Mapa</span><span class="metric-badge">PICK</span></div>
+        <div class="metric-value" id="hl-best-map">{bestMap?.map ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-best-sub">{bestMap ? `${fmtDec(bestMap.win_rate, 1)}% WR (${bestMap.matches} jogos)` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">Mais Jogado</span><span class="metric-badge">VOLUME</span></div>
+        <div class="metric-value" id="hl-most-map">{mostPlayed?.map ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-most-sub">{mostPlayed ? `${fmtInt(mostPlayed.matches)} jogos` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">Mapa Crítico</span><span class="metric-badge">BAN</span></div>
+        <div class="metric-value" id="hl-worst-map">{worstMap?.map ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-worst-sub">{worstMap ? `${fmtDec(worstMap.win_rate, 1)}% WR (${worstMap.matches} jogos)` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Mapas no Pool</span><span class="metric-badge">TOTAL</span></div>
+        <div class="metric-value tabular" id="hl-map-count">{maps.length}</div>
+        <div class="metric-sub">Com partidas registradas</div>
+      </article>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Win Rate por Mapa</h2>
+          <p class="card-subtitle">Barra de aproveitamento com classificação de Tier (S até D)</p>
+        </div>
+      </div>
+      <div class="hbar-list" id="map-wr-bars">
+        {maps.map((m) => (
+          <div class="hbar-row">
+            <span class="hbar-name">{m.map}</span>
+            <div class="progress-track">
+              <div
+                class="progress-fill"
+                style={`width:${Math.min(100, Number(m.win_rate || 0))}%;background:${Number(m.win_rate) >= 50 ? '#10b981' : '#ef4444'};`}
+              ></div>
+            </div>
+            <span class="hbar-val tabular">{fmtDec(m.win_rate, 1)}%</span>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Tabela Detalhada do Map Pool</h2>
+          <p class="card-subtitle">Clique nos cabeçalhos para ordenar</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="squad-table">
+          <thead>
+            <tr>
+              <th data-sort="map">Mapa</th>
+              <th data-sort="tier">Tier</th>
+              <th class="num" data-sort="matches">Partidas ↓</th>
+              <th class="num" data-sort="wins">V</th>
+              <th class="num" data-sort="losses">D</th>
+              <th class="num" data-sort="win_rate">WR%</th>
+              <th class="num" data-sort="kdr">K/D</th>
+              <th class="num" data-sort="adr">ADR</th>
+            </tr>
+          </thead>
+          <tbody id="map-tbody">
+            {maps.map((m) => (
+              <tr>
+                <td class="player-name">{m.map}</td>
+                <td><span class={`tier-badge ${tierCls(m.tier)}`}>{m.tier}</span></td>
+                <td class="num tabular">{fmtInt(m.matches)}</td>
+                <td class="num tabular">{fmtInt(m.wins)}</td>
+                <td class="num tabular">{fmtInt(m.losses)}</td>
+                <td class={`num tabular ${Number(m.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}`}>{fmtDec(m.win_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(m.kdr, 2)}</td>
+                <td class="num tabular">{fmtDec(m.adr, 1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script id="maps-data" type="application/json" set:html={JSON.stringify(mapsData)}></script>
+  <script>
+    const DATA = JSON.parse(document.getElementById('maps-data')?.textContent || '{}');
+    const PLATFORM_LABELS = { TODOS: 'Todas as Plataformas', GC: 'Gamers Club', STEAM: 'Steam (Premier & MM)' };
+    const state = { platform: 'TODOS', month: 'ALL', sortKey: 'matches', sortDir: 'desc' };
+
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function populateMonths() {
+      const sel = document.getElementById('map-month-select');
+      if (!sel) return;
+      const months = (DATA.monthsByPlatform && DATA.monthsByPlatform[state.platform]) || [];
+      while (sel.firstChild) sel.removeChild(sel.firstChild);
+      const allOpt = document.createElement('option');
+      allOpt.value = 'ALL';
+      allOpt.textContent = 'Todo o Histórico (Acumulado)';
+      sel.appendChild(allOpt);
+      for (const m of months) {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        sel.appendChild(opt);
+      }
+      if (state.month !== 'ALL' && !months.includes(state.month)) state.month = 'ALL';
+      sel.value = state.month;
+    }
+
+    function renderTable(maps) {
+      const tbody = document.getElementById('map-tbody');
+      if (!tbody) return;
+      const sorted = [...maps].sort((a, b) => {
+        if (state.sortKey === 'map' || state.sortKey === 'tier') {
+          const cmp = String(a[state.sortKey] || '').localeCompare(String(b[state.sortKey] || ''), 'pt-BR');
+          return state.sortDir === 'asc' ? cmp : -cmp;
+        }
+        const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
+        return state.sortDir === 'asc' ? diff : -diff;
+      });
+      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+      for (const m of sorted) {
+        const tr = document.createElement('tr');
+
+        const tdMap = document.createElement('td');
+        tdMap.className = 'player-name';
+        tdMap.textContent = String(m.map || '');
+        tr.appendChild(tdMap);
+
+        const tdTier = document.createElement('td');
+        const badge = document.createElement('span');
+        const t = String(m.tier || 'N/A');
+        badge.className = `tier-badge ${t === 'N/A' ? 'tier-NA' : `tier-${t}`}`;
+        badge.textContent = t;
+        tdTier.appendChild(badge);
+        tr.appendChild(tdTier);
+
+        const nums = [
+          { text: fmtInt(m.matches), cls: 'num tabular' },
+          { text: fmtInt(m.wins), cls: 'num tabular' },
+          { text: fmtInt(m.losses), cls: 'num tabular' },
+          { text: `${fmtDec(m.win_rate, 1)}%`, cls: `num tabular ${Number(m.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}` },
+          { text: fmtDec(m.kdr, 2), cls: 'num tabular' },
+          { text: fmtDec(m.adr, 1), cls: 'num tabular' },
+        ];
+        for (const c of nums) {
+          const td = document.createElement('td');
+          td.className = c.cls;
+          td.textContent = c.text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    function renderAll() {
+      const t0 = performance.now();
+      document.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-platform') === state.platform);
+      });
+      setText('map-pill-platform', PLATFORM_LABELS[state.platform] || state.platform);
+      setText('map-pill-period', state.month === 'ALL' ? 'Todo o Histórico Consolidado' : `Mês: ${state.month}`);
+
+      const maps = (DATA.slices && DATA.slices[`${state.platform}::${state.month}`]) || [];
+      const qualified = maps.filter((m) => Number(m.matches || 0) >= 5);
+      const pool = qualified.length ? qualified : maps;
+      const best = [...pool].sort((a, b) => Number(b.win_rate || 0) - Number(a.win_rate || 0))[0];
+      const worst = [...pool].sort((a, b) => Number(a.win_rate || 0) - Number(b.win_rate || 0))[0];
+      const most = maps[0];
+
+      setText('hl-best-map', best ? best.map : '-');
+      setText('hl-best-sub', best ? `${fmtDec(best.win_rate, 1)}% WR (${best.matches} jogos)` : '-');
+      setText('hl-most-map', most ? most.map : '-');
+      setText('hl-most-sub', most ? `${fmtInt(most.matches)} jogos` : '-');
+      setText('hl-worst-map', worst ? worst.map : '-');
+      setText('hl-worst-sub', worst ? `${fmtDec(worst.win_rate, 1)}% WR (${worst.matches} jogos)` : '-');
+      setText('hl-map-count', fmtInt(maps.length));
+
+      const bars = document.getElementById('map-wr-bars');
+      if (bars) {
+        while (bars.firstChild) bars.removeChild(bars.firstChild);
+        for (const m of maps) {
+          const row = document.createElement('div');
+          row.className = 'hbar-row';
+          const name = document.createElement('span');
+          name.className = 'hbar-name';
+          name.textContent = String(m.map || '');
+          const track = document.createElement('div');
+          track.className = 'progress-track';
+          const fill = document.createElement('div');
+          fill.className = 'progress-fill';
+          fill.style.width = `${Math.min(100, Number(m.win_rate || 0))}%`;
+          fill.style.background = Number(m.win_rate) >= 50 ? '#10b981' : '#ef4444';
+          track.appendChild(fill);
+          const val = document.createElement('span');
+          val.className = 'hbar-val tabular';
+          val.textContent = `${fmtDec(m.win_rate, 1)}%`;
+          row.appendChild(name);
+          row.appendChild(track);
+          row.appendChild(val);
+          bars.appendChild(row);
+        }
+      }
+
+      renderTable(maps);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('platform', state.platform);
+      url.searchParams.set('month', state.month);
+      window.history.replaceState({}, '', url.toString());
+      setText('map-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const reqPlat = params.get('platform');
+    const reqMonth = params.get('month');
+    if (reqPlat && ['TODOS', 'GC', 'STEAM'].includes(reqPlat)) state.platform = reqPlat;
+    populateMonths();
+    if (reqMonth && DATA.slices && DATA.slices[`${state.platform}::${reqMonth}`]) {
+      state.month = reqMonth;
+      const sel = document.getElementById('map-month-select');
+      if (sel) sel.value = reqMonth;
+    }
+    if (state.platform !== 'TODOS' || state.month !== 'ALL') renderAll();
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-platform');
+        if (!p || p === state.platform) return;
+        state.platform = p;
+        populateMonths();
+        renderAll();
+      });
+    });
+
+    document.getElementById('map-month-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.month = String(t.value);
+        renderAll();
+      }
+    });
+
+    document.querySelectorAll('.squad-table th[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (!key) return;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = key === 'map' || key === 'tier' ? 'asc' : 'desc';
+        }
+        const maps = (DATA.slices && DATA.slices[`${state.platform}::${state.month}`]) || [];
+        renderTable(maps);
+      });
+    });
+  </script>
+</Layout>

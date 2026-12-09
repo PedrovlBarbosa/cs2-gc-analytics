@@ -1,0 +1,619 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import squadData from '../data/squad-poc.json';
+
+const initialPlatform = 'TODOS';
+const initialMonth = 'ALL';
+const initialKey = `${initialPlatform}::${initialMonth}`;
+const slices = squadData.slices as Record<string, any>;
+const initialSlice = slices[initialKey] ?? Object.values(slices)[0];
+
+const platformLabels: Record<string, string> = {
+  TODOS: 'Todas as Plataformas',
+  GC: 'Gamers Club',
+  STEAM: 'Steam (Premier & MM)',
+};
+
+const pillarColors: Record<string, string> = {
+  Aim: '#f97316',
+  Impact: '#38bdf8',
+  Opening: '#a855f7',
+  Trading: '#10b981',
+  Clutch: '#f59e0b',
+  Utility: '#22d3ee',
+};
+
+const fmtInt = (n: number) => Number(n || 0).toLocaleString('pt-BR');
+const fmtDec = (n: number, digits = 1) => Number(n || 0).toFixed(digits);
+const initialMonths = (squadData.monthsByPlatform as Record<string, string[]>)[initialPlatform] ?? [];
+
+const t = initialSlice.totals;
+const form = initialSlice.recentForm;
+const pillars = initialSlice.pillars;
+const hb = initialSlice.hitbox;
+const players = initialSlice.players as Array<Record<string, any>>;
+---
+
+<Layout title="CS2 Discordial — Squad Analytics">
+  <NavBar active="squad" />
+  <main class="page-shell">
+    <!-- Hero Header -->
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Cloudflare Pages (Etapa 1)</div>
+        <h1 class="hero-title">CS2 Squad Analytics</h1>
+        <p class="hero-subtitle">
+          Painel tático estático pré-renderizado com filtros instantâneos no navegador (Gamers Club + Leetify).
+        </p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange" id="pill-period">Todo o Histórico Consolidado</span>
+        <span class="pill pill-sky" id="pill-platform">{platformLabels[initialPlatform]}</span>
+        <span class="pill pill-emerald tabular">{squadData.corePlayers.length} Core Players</span>
+        <button type="button" class="copy-btn" id="copy-link-btn">Copiar Link</button>
+      </div>
+    </header>
+
+    <!-- Filter Bar -->
+    <section class="filter-bar" aria-label="Filtros do Dashboard">
+      <div class="filter-group">
+        <span class="filter-label">Plataforma</span>
+        <div class="segmented" role="group" aria-label="Plataforma">
+          <button type="button" class="seg-btn is-active" data-platform="TODOS">Todas</button>
+          <button type="button" class="seg-btn" data-platform="GC">Gamers Club</button>
+          <button type="button" class="seg-btn" data-platform="STEAM">Steam</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label" for="month-select">Período</label>
+        <select id="month-select" class="month-select">
+          <option value="ALL" selected>Todo o Histórico (Acumulado)</option>
+          {initialMonths.map((m) => <option value={m}>{m}</option>)}
+        </select>
+        <span class="perf-badge mono" id="perf-badge">SSR estático • 0 ms</span>
+      </div>
+    </section>
+
+    <!-- 6 KPI Metric Cards -->
+    <section class="kpi-grid" aria-label="Métricas principais do Squad">
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Partidas do Time</span></div>
+        <div class="metric-value tabular" id="kpi-matches">{fmtInt(t.unique_matches)}</div>
+        <div class="metric-sub tabular" id="kpi-matches-sub">
+          {fmtInt(t.unique_wins)}V - {fmtInt(t.unique_loss)}D ({fmtInt(t.total_participations)} indiv.)
+        </div>
+      </article>
+
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Win Rate do Time</span></div>
+        <div class="metric-value tabular" id="kpi-wr">{fmtDec(t.unique_win_rate, 1)}%</div>
+        <div class="metric-sub">Taxa de Vitória Real</div>
+      </article>
+
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">Kills Coletivas</span></div>
+        <div class="metric-value tabular" id="kpi-kills">{fmtInt(t.total_kills)}</div>
+        <div class="metric-sub tabular" id="kpi-kills-sub">
+          {fmtDec(t.kdr, 2)} K/D • Média: {fmtDec(t.avg_kpm, 1)} / jogo
+        </div>
+      </article>
+
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">ADR Médio do Squad</span></div>
+        <div class="metric-value tabular" id="kpi-adr">{fmtDec(t.adr, 1)}</div>
+        <div class="metric-sub">Dano Médio / Round</div>
+      </article>
+
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">First Kills (Opening)</span></div>
+        <div class="metric-value tabular" id="kpi-fk">{fmtInt(t.first_kills)}</div>
+        <div class="metric-sub tabular" id="kpi-fk-sub">Média: {fmtDec(t.avg_fk, 1)} por jogo</div>
+      </article>
+
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Multi Kills</span></div>
+        <div class="metric-value tabular" id="kpi-mk">{fmtInt(t.multi_kills)}</div>
+        <div class="metric-sub tabular" id="kpi-mk-sub">Média: {fmtDec(t.avg_mk, 1)} por jogo</div>
+      </article>
+    </section>
+
+    <!-- Recent Form Strip -->
+    <section class="surface-card form-strip" aria-label="Forma recente do squad">
+      <div class="form-left">
+        <span class="form-title">Forma Recente do Squad (Últimas 10)</span>
+        <div class="form-badges" id="form-badges">
+          {form.results.map((r: string) => (
+            <span class={`form-badge ${r === 'W' ? 'w' : 'l'}`}>{r}</span>
+          ))}
+        </div>
+      </div>
+      <div class="form-summary tabular" id="form-summary">
+        {form.wins}V - {form.losses}D ({fmtDec(form.win_rate, 1)}%) • Sequência: {form.streak_label}
+      </div>
+    </section>
+
+    <!-- Pillars + C4 + Hitbox -->
+    <section class="two-col">
+      <div class="stack-col">
+        <article class="surface-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Pilares de Performance</h2>
+              <p class="card-subtitle" id="pillars-archetype">Perfil predominante: {pillars.archetype}</p>
+            </div>
+            <span class="pill pill-orange tabular" id="pillars-score-pill">
+              Nota {fmtDec(pillars.overall_score, 1)} ({pillars.overall_grade})
+            </span>
+          </div>
+
+          <div class="pillar-list" id="pillars-list">
+            {pillars.pillars.map((p: any) => (
+              <div class="pillar-row">
+                <div class="pillar-meta">
+                  <span>
+                    <span class="pillar-name">{p.label}</span>
+                    <span class="pillar-detail">{p.detail}</span>
+                  </span>
+                  <span class="pillar-score tabular">
+                    {fmtDec(p.score, 1)} ({p.grade})
+                  </span>
+                </div>
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    style={`width: ${Math.min(100, p.score)}%; background: ${pillarColors[p.key] ?? '#38bdf8'};`}
+                  ></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <section class="c4-grid" aria-label="Objetivos de C4 coletivos">
+          <article class="metric-card" data-accent="orange">
+            <div class="metric-top">
+              <span class="metric-label">Bombas Plantadas</span>
+              <span class="metric-badge">TR</span>
+            </div>
+            <div class="metric-value tabular" id="kpi-plants">{fmtInt(t.bomb_plants)}</div>
+            <div class="metric-sub tabular" id="kpi-plants-sub">Média: {fmtDec(t.avg_plants, 1)} / jogo</div>
+          </article>
+
+          <article class="metric-card" data-accent="emerald">
+            <div class="metric-top">
+              <span class="metric-label">Bombas Defusadas</span>
+              <span class="metric-badge">CT</span>
+            </div>
+            <div class="metric-value tabular" id="kpi-defuses">{fmtInt(t.bomb_defuses)}</div>
+            <div class="metric-sub tabular" id="kpi-defuses-sub">Média: {fmtDec(t.avg_defuses, 1)} / jogo</div>
+          </article>
+        </section>
+      </div>
+
+      <!-- Hitbox Card -->
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Hitbox Coletiva do Squad</h2>
+            <p class="card-subtitle">Silhueta anatômica de impacto por região</p>
+          </div>
+          <span class={`pill tabular ${hb.isReal && hb.totalHits > 0 ? 'pill-sky' : 'pill-emerald'}`} id="hitbox-badge">
+            {hb.isReal && hb.totalHits > 0
+              ? `${fmtInt(hb.totalHits)} tiros computados`
+              : 'Calibrado c/ Head Accuracy Real'}
+          </span>
+        </div>
+
+        <div class="hitbox-layout">
+          <div class="silhouette-box">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 400" width="190" height="272">
+              <defs>
+                <linearGradient id="gradHead" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fbbf24" />
+                  <stop offset="100%" stop-color="#d97706" />
+                </linearGradient>
+                <linearGradient id="gradChest" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#0284c7" />
+                </linearGradient>
+                <linearGradient id="gradStomach" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#34d399" />
+                  <stop offset="100%" stop-color="#059669" />
+                </linearGradient>
+                <linearGradient id="gradArms" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#c084fc" />
+                  <stop offset="100%" stop-color="#7e22ce" />
+                </linearGradient>
+                <linearGradient id="gradLegs" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f87171" />
+                  <stop offset="100%" stop-color="#dc2626" />
+                </linearGradient>
+              </defs>
+              <g>
+                <ellipse cx="140" cy="46" rx="23" ry="26" fill="url(#gradHead)" opacity="0.9" stroke="#fde68a" stroke-width="2" />
+                <rect x="112" y="36" width="56" height="20" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="1.5" />
+                <text id="svg-head" x="140" y="50" fill="#fbbf24" font-size="11" font-weight="900" text-anchor="middle">{fmtDec(hb.head, 1)}%</text>
+              </g>
+              <g>
+                <path d="M 124 76 L 90 85 C 84 94, 84 120, 96 156 L 184 156 C 196 120, 196 94, 190 85 L 156 76 Z" fill="url(#gradChest)" opacity="0.88" stroke="#7dd3fc" stroke-width="2" />
+                <rect x="108" y="105" width="64" height="22" rx="11" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+                <text id="svg-chest" x="140" y="120" fill="#38bdf8" font-size="12" font-weight="900" text-anchor="middle">{fmtDec(hb.chest, 1)}%</text>
+              </g>
+              <g>
+                <path d="M 97 162 L 183 162 L 175 213 L 140 218 L 105 213 Z" fill="url(#gradStomach)" opacity="0.88" stroke="#6ee7b7" stroke-width="2" />
+                <rect x="110" y="178" width="60" height="20" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1.5" />
+                <text id="svg-stomach" x="140" y="192" fill="#34d399" font-size="11" font-weight="900" text-anchor="middle">{fmtDec(hb.stomach, 1)}%</text>
+              </g>
+              <g>
+                <path d="M 86 88 C 73 95, 58 122, 52 155 L 38 208 C 36 218, 48 224, 54 210 L 67 165 C 73 140, 79 120, 91 103 Z" fill="url(#gradArms)" opacity="0.85" stroke="#d8b4fe" stroke-width="2" />
+                <path d="M 194 88 C 207 95, 222 122, 228 155 L 242 208 C 244 218, 232 224, 226 210 L 213 165 C 207 140, 201 120, 189 103 Z" fill="url(#gradArms)" opacity="0.85" stroke="#d8b4fe" stroke-width="2" />
+                <rect x="14" y="140" width="48" height="18" rx="9" fill="#0f172a" stroke="#a855f7" stroke-width="1.2" />
+                <text id="svg-arms-l" x="38" y="153" fill="#c084fc" font-size="10" font-weight="800" text-anchor="middle">{fmtDec(hb.arms, 1)}%</text>
+                <rect x="218" y="140" width="48" height="18" rx="9" fill="#0f172a" stroke="#a855f7" stroke-width="1.2" />
+                <text id="svg-arms-r" x="242" y="153" fill="#c084fc" font-size="10" font-weight="800" text-anchor="middle">{fmtDec(hb.arms, 1)}%</text>
+              </g>
+              <g>
+                <path d="M 107 222 L 135 225 L 131 296 L 135 385 L 94 385 L 100 296 C 98 260, 100 238, 107 222 Z" fill="url(#gradLegs)" opacity="0.85" stroke="#fca5a5" stroke-width="2" />
+                <path d="M 173 222 C 180 238, 182 260, 180 296 L 186 385 L 145 385 L 149 296 L 145 225 Z" fill="url(#gradLegs)" opacity="0.85" stroke="#fca5a5" stroke-width="2" />
+                <rect x="110" y="285" width="60" height="20" rx="10" fill="#0f172a" stroke="#ef4444" stroke-width="1.5" />
+                <text id="svg-legs" x="140" y="299" fill="#f87171" font-size="11" font-weight="900" text-anchor="middle">{fmtDec(hb.legs, 1)}%</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="hitbox-bars">
+            <div class="pillar-row">
+              <div class="pillar-meta"><span style="color:#fbbf24;font-weight:700;">Cabeça (Head)</span><span class="tabular" id="hb-val-head">{fmtDec(hb.head, 1)}%</span></div>
+              <div class="progress-track"><div class="progress-fill" id="hb-bar-head" style={`width:${Math.min(100, hb.head)}%;background:linear-gradient(90deg,#f59e0b,#fbbf24);`}></div></div>
+            </div>
+            <div class="pillar-row">
+              <div class="pillar-meta"><span style="color:#38bdf8;font-weight:700;">Peito / Tórax</span><span class="tabular" id="hb-val-chest">{fmtDec(hb.chest, 1)}%</span></div>
+              <div class="progress-track"><div class="progress-fill" id="hb-bar-chest" style={`width:${Math.min(100, hb.chest)}%;background:linear-gradient(90deg,#0284c7,#38bdf8);`}></div></div>
+            </div>
+            <div class="pillar-row">
+              <div class="pillar-meta"><span style="color:#10b981;font-weight:700;">Estômago / Abdômen</span><span class="tabular" id="hb-val-stomach">{fmtDec(hb.stomach, 1)}%</span></div>
+              <div class="progress-track"><div class="progress-fill" id="hb-bar-stomach" style={`width:${Math.min(100, hb.stomach)}%;background:linear-gradient(90deg,#059669,#10b981);`}></div></div>
+            </div>
+            <div class="pillar-row">
+              <div class="pillar-meta"><span style="color:#a855f7;font-weight:700;">Braços / Mãos</span><span class="tabular" id="hb-val-arms">{fmtDec(hb.arms, 1)}%</span></div>
+              <div class="progress-track"><div class="progress-fill" id="hb-bar-arms" style={`width:${Math.min(100, hb.arms)}%;background:linear-gradient(90deg,#7e22ce,#a855f7);`}></div></div>
+            </div>
+            <div class="pillar-row">
+              <div class="pillar-meta"><span style="color:#ef4444;font-weight:700;">Pernas / Pés</span><span class="tabular" id="hb-val-legs">{fmtDec(hb.legs, 1)}%</span></div>
+              <div class="progress-track"><div class="progress-fill" id="hb-bar-legs" style={`width:${Math.min(100, hb.legs)}%;background:linear-gradient(90deg,#dc2626,#ef4444);`}></div></div>
+            </div>
+            <div class="hitbox-footer tabular">
+              <span>Foco Superior: <strong style="color:#38bdf8;" id="hitbox-top-focus">{fmtDec(hb.head + hb.chest, 1)}%</strong></span>
+              <span>Tiros Baixos: <strong style="color:#10b981;" id="hitbox-low-focus">{fmtDec(hb.stomach + hb.legs, 1)}%</strong></span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Squad Leaderboard Table -->
+    <section class="surface-card" aria-label="Tabela consolidada do Squad">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Leaderboard do Squad</h2>
+          <p class="card-subtitle">Clique em qualquer coluna para ordenar instantaneamente no navegador</p>
+        </div>
+        <span class="pill tabular" id="players-count-pill">{players.length} jogadores no recorte</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="squad-table">
+          <thead>
+            <tr>
+              <th data-sort="nick">Jogador</th>
+              <th class="num" data-sort="matches">Partidas</th>
+              <th class="num" data-sort="win_rate">WR%</th>
+              <th class="num" data-sort="kdr">K/D</th>
+              <th class="num" data-sort="adr">ADR ↓</th>
+              <th class="num" data-sort="hs_percent">HS%</th>
+              <th class="num" data-sort="kast_percent">KAST%</th>
+            </tr>
+          </thead>
+          <tbody id="squad-tbody">
+            {players.map((p) => (
+              <tr>
+                <td class="player-name">{p.nick}</td>
+                <td class="num tabular">{fmtInt(p.matches)}</td>
+                <td class={`num tabular ${Number(p.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}`}>
+                  {fmtDec(p.win_rate, 1)}%
+                </td>
+                <td class="num tabular">{fmtDec(p.kdr, 2)}</td>
+                <td class="num tabular">{fmtDec(p.adr, 1)}</td>
+                <td class="num tabular">{fmtDec(p.hs_percent, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.kast_percent, 1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script id="squad-poc-data" type="application/json" set:html={JSON.stringify(squadData)}></script>
+
+  <script>
+    const DATA = JSON.parse(document.getElementById('squad-poc-data')?.textContent || '{}');
+    const PLATFORM_LABELS = {
+      TODOS: 'Todas as Plataformas',
+      GC: 'Gamers Club',
+      STEAM: 'Steam (Premier & MM)',
+    };
+    const PILLAR_COLORS = {
+      Aim: '#f97316',
+      Impact: '#38bdf8',
+      Opening: '#a855f7',
+      Trading: '#10b981',
+      Clutch: '#f59e0b',
+      Utility: '#22d3ee',
+    };
+
+    const state = {
+      platform: 'TODOS',
+      month: 'ALL',
+      sortKey: 'adr',
+      sortDir: 'desc',
+    };
+
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function populateMonths() {
+      const select = document.getElementById('month-select');
+      if (!select) return;
+      const months = (DATA.monthsByPlatform && DATA.monthsByPlatform[state.platform]) || [];
+      while (select.firstChild) select.removeChild(select.firstChild);
+
+      const allOpt = document.createElement('option');
+      allOpt.value = 'ALL';
+      allOpt.textContent = 'Todo o Histórico (Acumulado)';
+      select.appendChild(allOpt);
+
+      for (const m of months) {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        select.appendChild(opt);
+      }
+
+      if (state.month !== 'ALL' && !months.includes(state.month)) {
+        state.month = 'ALL';
+      }
+      select.value = state.month;
+    }
+
+    function renderPlayers(players) {
+      const tbody = document.getElementById('squad-tbody');
+      if (!tbody) return;
+      const sorted = [...(players || [])].sort((a, b) => {
+        if (state.sortKey === 'nick') {
+          const cmp = String(a.nick || '').localeCompare(String(b.nick || ''), 'pt-BR');
+          return state.sortDir === 'asc' ? cmp : -cmp;
+        }
+        const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
+        return state.sortDir === 'asc' ? diff : -diff;
+      });
+
+      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+      for (const p of sorted) {
+        const tr = document.createElement('tr');
+        const cells = [
+          { text: String(p.nick || ''), cls: 'player-name' },
+          { text: fmtInt(p.matches), cls: 'num tabular' },
+          { text: `${fmtDec(p.win_rate, 1)}%`, cls: `num tabular ${Number(p.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}` },
+          { text: fmtDec(p.kdr, 2), cls: 'num tabular' },
+          { text: fmtDec(p.adr, 1), cls: 'num tabular' },
+          { text: `${fmtDec(p.hs_percent, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.kast_percent, 1)}%`, cls: 'num tabular' },
+        ];
+        for (const c of cells) {
+          const td = document.createElement('td');
+          td.className = c.cls;
+          td.textContent = c.text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      setText('players-count-pill', `${sorted.length} jogadores no recorte`);
+    }
+
+    function renderSlice() {
+      const t0 = performance.now();
+      const key = `${state.platform}::${state.month}`;
+      const slice = (DATA.slices && DATA.slices[key]) || null;
+
+      document.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-platform') === state.platform);
+      });
+
+      setText('pill-platform', PLATFORM_LABELS[state.platform] || state.platform);
+      setText('pill-period', state.month === 'ALL' ? 'Todo o Histórico Consolidado' : `Mês: ${state.month}`);
+
+      if (!slice) return;
+
+      const t = slice.totals;
+      setText('kpi-matches', fmtInt(t.unique_matches));
+      setText('kpi-matches-sub', `${fmtInt(t.unique_wins)}V - ${fmtInt(t.unique_loss)}D (${fmtInt(t.total_participations)} indiv.)`);
+      setText('kpi-wr', `${fmtDec(t.unique_win_rate, 1)}%`);
+      setText('kpi-kills', fmtInt(t.total_kills));
+      setText('kpi-kills-sub', `${fmtDec(t.kdr, 2)} K/D • Média: ${fmtDec(t.avg_kpm, 1)} / jogo`);
+      setText('kpi-adr', fmtDec(t.adr, 1));
+      setText('kpi-fk', fmtInt(t.first_kills));
+      setText('kpi-fk-sub', `Média: ${fmtDec(t.avg_fk, 1)} por jogo`);
+      setText('kpi-mk', fmtInt(t.multi_kills));
+      setText('kpi-mk-sub', `Média: ${fmtDec(t.avg_mk, 1)} por jogo`);
+      setText('kpi-plants', fmtInt(t.bomb_plants));
+      setText('kpi-plants-sub', `Média: ${fmtDec(t.avg_plants, 1)} / jogo`);
+      setText('kpi-defuses', fmtInt(t.bomb_defuses));
+      setText('kpi-defuses-sub', `Média: ${fmtDec(t.avg_defuses, 1)} / jogo`);
+
+      // Recent Form
+      const form = slice.recentForm;
+      const formWrap = document.getElementById('form-badges');
+      if (formWrap) {
+        while (formWrap.firstChild) formWrap.removeChild(formWrap.firstChild);
+        for (const r of form.results || []) {
+          const badge = document.createElement('span');
+          badge.className = `form-badge ${r === 'W' ? 'w' : 'l'}`;
+          badge.textContent = r;
+          formWrap.appendChild(badge);
+        }
+      }
+      setText('form-summary', `${form.wins}V - ${form.losses}D (${fmtDec(form.win_rate, 1)}%) • Sequência: ${form.streak_label}`);
+
+      // Pillars
+      const pData = slice.pillars;
+      setText('pillars-archetype', `Perfil predominante: ${pData.archetype}`);
+      setText('pillars-score-pill', `Nota ${fmtDec(pData.overall_score, 1)} (${pData.overall_grade})`);
+
+      const pillarsList = document.getElementById('pillars-list');
+      if (pillarsList) {
+        while (pillarsList.firstChild) pillarsList.removeChild(pillarsList.firstChild);
+        for (const p of pData.pillars || []) {
+          const row = document.createElement('div');
+          row.className = 'pillar-row';
+
+          const meta = document.createElement('div');
+          meta.className = 'pillar-meta';
+
+          const left = document.createElement('span');
+          const nameEl = document.createElement('span');
+          nameEl.className = 'pillar-name';
+          nameEl.textContent = p.label;
+          const detailEl = document.createElement('span');
+          detailEl.className = 'pillar-detail';
+          detailEl.textContent = p.detail;
+          left.appendChild(nameEl);
+          left.appendChild(detailEl);
+
+          const scoreEl = document.createElement('span');
+          scoreEl.className = 'pillar-score tabular';
+          scoreEl.textContent = `${fmtDec(p.score, 1)} (${p.grade})`;
+
+          meta.appendChild(left);
+          meta.appendChild(scoreEl);
+
+          const track = document.createElement('div');
+          track.className = 'progress-track';
+          const fill = document.createElement('div');
+          fill.className = 'progress-fill';
+          fill.style.width = `${Math.min(100, Number(p.score || 0))}%`;
+          fill.style.background = PILLAR_COLORS[p.key] || '#38bdf8';
+          track.appendChild(fill);
+
+          row.appendChild(meta);
+          row.appendChild(track);
+          pillarsList.appendChild(row);
+        }
+      }
+
+      // Hitbox
+      const hb = slice.hitbox;
+      const hbBadge = document.getElementById('hitbox-badge');
+      if (hbBadge) {
+        const isReal = Boolean(hb.isReal && hb.totalHits > 0);
+        hbBadge.className = `pill tabular ${isReal ? 'pill-sky' : 'pill-emerald'}`;
+        hbBadge.textContent = isReal ? `${fmtInt(hb.totalHits)} tiros computados` : 'Calibrado c/ Head Accuracy Real';
+      }
+      setText('svg-head', `${fmtDec(hb.head, 1)}%`);
+      setText('svg-chest', `${fmtDec(hb.chest, 1)}%`);
+      setText('svg-stomach', `${fmtDec(hb.stomach, 1)}%`);
+      setText('svg-arms-l', `${fmtDec(hb.arms, 1)}%`);
+      setText('svg-arms-r', `${fmtDec(hb.arms, 1)}%`);
+      setText('svg-legs', `${fmtDec(hb.legs, 1)}%`);
+
+      for (const part of ['head', 'chest', 'stomach', 'arms', 'legs']) {
+        setText(`hb-val-${part}`, `${fmtDec(hb[part], 1)}%`);
+        const bar = document.getElementById(`hb-bar-${part}`);
+        if (bar) bar.style.width = `${Math.min(100, Number(hb[part] || 0))}%`;
+      }
+      setText('hitbox-top-focus', `${fmtDec(Number(hb.head || 0) + Number(hb.chest || 0), 1)}%`);
+      setText('hitbox-low-focus', `${fmtDec(Number(hb.stomach || 0) + Number(hb.legs || 0), 1)}%`);
+
+      renderPlayers(slice.players);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('platform', state.platform);
+      url.searchParams.set('month', state.month);
+      window.history.replaceState({}, '', url.toString());
+
+      const elapsed = Math.max(0.1, performance.now() - t0).toFixed(1);
+      setText('perf-badge', `Filtro local em ${elapsed} ms`);
+    }
+
+    // Initialize from URL params if present
+    const params = new URLSearchParams(window.location.search);
+    const reqPlat = params.get('platform');
+    const reqMonth = params.get('month');
+    if (reqPlat && ['TODOS', 'GC', 'STEAM'].includes(reqPlat)) {
+      state.platform = reqPlat;
+    }
+    populateMonths();
+    if (reqMonth && DATA.slices && DATA.slices[`${state.platform}::${reqMonth}`]) {
+      state.month = reqMonth;
+      const sel = document.getElementById('month-select');
+      if (sel) sel.value = reqMonth;
+    }
+    if (state.platform !== 'TODOS' || state.month !== 'ALL') {
+      renderSlice();
+    }
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const plat = btn.getAttribute('data-platform');
+        if (!plat || plat === state.platform) return;
+        state.platform = plat;
+        populateMonths();
+        renderSlice();
+      });
+    });
+
+    document.getElementById('month-select')?.addEventListener('change', (ev) => {
+      const target = ev.target;
+      if (target && 'value' in target) {
+        state.month = String(target.value);
+        renderSlice();
+      }
+    });
+
+    document.querySelectorAll('.squad-table th[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (!key) return;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = key === 'nick' ? 'asc' : 'desc';
+        }
+        const slice = DATA.slices && DATA.slices[`${state.platform}::${state.month}`];
+        if (slice) renderPlayers(slice.players);
+      });
+    });
+
+    document.getElementById('copy-link-btn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('copy-link-btn');
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        if (btn) {
+          btn.textContent = 'Link Copiado!';
+          setTimeout(() => {
+            btn.textContent = 'Copiar Link';
+          }, 1800);
+        }
+      } catch {
+        if (btn) btn.textContent = window.location.search || 'URL pronta';
+      }
+    });
+  </script>
+</Layout>

@@ -1,0 +1,350 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import squadData from '../data/squad-poc.json';
+
+const initialPlatform = 'TODOS';
+const initialMonth = 'ALL';
+const slices = squadData.slices as Record<string, any>;
+const initialSlice = slices[`${initialPlatform}::${initialMonth}`] ?? Object.values(slices)[0];
+const initialMonths = (squadData.monthsByPlatform as Record<string, string[]>)[initialPlatform] ?? [];
+const players = (initialSlice?.players ?? []) as Array<Record<string, any>>;
+
+const topBy = (arr: Array<Record<string, any>>, key: string) =>
+  [...arr].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0))[0] ?? null;
+
+const topAdr = topBy(players, 'adr');
+const topKdr = topBy(players, 'kdr');
+const topWr = topBy(players, 'win_rate');
+const topMatches = topBy(players, 'matches');
+
+const adrSorted = [...players].sort((a, b) => Number(b.adr || 0) - Number(a.adr || 0));
+const kdrSorted = [...players].sort((a, b) => Number(b.kdr || 0) - Number(a.kdr || 0));
+const maxAdr = Math.max(100, ...adrSorted.map((p) => Number(p.adr || 0)));
+const maxKdr = Math.max(1.5, ...kdrSorted.map((p) => Number(p.kdr || 0)));
+const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
+---
+
+<Layout title="Comparativo do Squad — CS2 Discordial">
+  <NavBar active="comparativo" />
+  <main class="page-shell">
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Aba 2</div>
+        <h1 class="hero-title">Comparativo do Squad</h1>
+        <p class="hero-subtitle">Ranking individual, destaques do recorte e barras comparativas de ADR e K/D.</p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange" id="cmp-pill-period">Todo o Histórico Consolidado</span>
+        <span class="pill pill-sky" id="cmp-pill-platform">Todas as Plataformas</span>
+      </div>
+    </header>
+
+    <section class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">Plataforma</span>
+        <div class="segmented" role="group" aria-label="Plataforma">
+          <button type="button" class="seg-btn is-active" data-platform="TODOS">Todas</button>
+          <button type="button" class="seg-btn" data-platform="GC">Gamers Club</button>
+          <button type="button" class="seg-btn" data-platform="STEAM">Steam</button>
+        </div>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label" for="cmp-month-select">Período</label>
+        <select id="cmp-month-select" class="month-select">
+          <option value="ALL" selected>Todo o Histórico (Acumulado)</option>
+          {initialMonths.map((m) => <option value={m}>{m}</option>)}
+        </select>
+        <span class="perf-badge mono" id="cmp-perf-badge">SSR estático • 0 ms</span>
+      </div>
+    </section>
+
+    <section class="highlight-grid" aria-label="Destaques do Squad">
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">Top Dano (ADR)</span><span class="metric-badge">MVP</span></div>
+        <div class="metric-value" id="hl-adr-nick">{topAdr?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-adr-sub">{topAdr ? `${fmtDec(topAdr.adr, 1)} ADR` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Melhor K/D</span><span class="metric-badge">FRAGS</span></div>
+        <div class="metric-value" id="hl-kdr-nick">{topKdr?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-kdr-sub">{topKdr ? `${fmtDec(topKdr.kdr, 2)} K/D` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Maior Win Rate</span><span class="metric-badge">WR%</span></div>
+        <div class="metric-value" id="hl-wr-nick">{topWr?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-wr-sub">{topWr ? `${fmtDec(topWr.win_rate, 1)}%` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">Mais Partidas</span><span class="metric-badge">VOLUME</span></div>
+        <div class="metric-value" id="hl-matches-nick">{topMatches?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="hl-matches-sub">{topMatches ? `${fmtInt(topMatches.matches)} jogos` : '-'}</div>
+      </article>
+    </section>
+
+    <section class="two-col">
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">ADR Médio por Jogador</h2>
+            <p class="card-subtitle">Dano médio por round no recorte selecionado</p>
+          </div>
+        </div>
+        <div class="hbar-list" id="bars-adr">
+          {adrSorted.map((p) => (
+            <div class="hbar-row">
+              <span class="hbar-name">{p.nick}</span>
+              <div class="progress-track">
+                <div class="progress-fill" style={`width:${(Number(p.adr || 0) / maxAdr * 100).toFixed(1)}%;background:#f97316;`}></div>
+              </div>
+              <span class="hbar-val tabular">{fmtDec(p.adr, 1)}</span>
+            </div>
+          ))}
+        </div>
+      </article>
+
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">K/D Ratio por Jogador</h2>
+            <p class="card-subtitle">Eficiência de abates por morte</p>
+          </div>
+        </div>
+        <div class="hbar-list" id="bars-kdr">
+          {kdrSorted.map((p) => (
+            <div class="hbar-row">
+              <span class="hbar-name">{p.nick}</span>
+              <div class="progress-track">
+                <div class="progress-fill" style={`width:${(Number(p.kdr || 0) / maxKdr * 100).toFixed(1)}%;background:#38bdf8;`}></div>
+              </div>
+              <span class="hbar-val tabular">{fmtDec(p.kdr, 2)}</span>
+            </div>
+          ))}
+        </div>
+      </article>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Tabela Comparativa Completa</h2>
+          <p class="card-subtitle">Clique em qualquer cabeçalho para ordenar</p>
+        </div>
+        <span class="pill tabular" id="cmp-count-pill">{players.length} jogadores</span>
+      </div>
+      <div class="table-wrap">
+        <table class="squad-table">
+          <thead>
+            <tr>
+              <th data-sort="nick">Jogador</th>
+              <th class="num" data-sort="matches">Partidas</th>
+              <th class="num" data-sort="win_rate">WR%</th>
+              <th class="num" data-sort="kdr">K/D</th>
+              <th class="num" data-sort="adr">ADR ↓</th>
+              <th class="num" data-sort="hs_percent">HS%</th>
+              <th class="num" data-sort="kast_percent">KAST%</th>
+              <th class="num" data-sort="first_kills">FK</th>
+              <th class="num" data-sort="multi_kills">MK</th>
+            </tr>
+          </thead>
+          <tbody id="cmp-tbody">
+            {players.map((p) => (
+              <tr>
+                <td class="player-name">{p.nick}</td>
+                <td class="num tabular">{fmtInt(p.matches)}</td>
+                <td class={`num tabular ${Number(p.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}`}>{fmtDec(p.win_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.kdr, 2)}</td>
+                <td class="num tabular">{fmtDec(p.adr, 1)}</td>
+                <td class="num tabular">{fmtDec(p.hs_percent, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.kast_percent, 1)}%</td>
+                <td class="num tabular">{fmtInt(p.first_kills)}</td>
+                <td class="num tabular">{fmtInt(p.multi_kills)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script id="cmp-data" type="application/json" set:html={JSON.stringify(squadData)}></script>
+  <script>
+    const DATA = JSON.parse(document.getElementById('cmp-data')?.textContent || '{}');
+    const PLATFORM_LABELS = { TODOS: 'Todas as Plataformas', GC: 'Gamers Club', STEAM: 'Steam (Premier & MM)' };
+    const state = { platform: 'TODOS', month: 'ALL', sortKey: 'adr', sortDir: 'desc' };
+
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function populateMonths() {
+      const sel = document.getElementById('cmp-month-select');
+      if (!sel) return;
+      const months = (DATA.monthsByPlatform && DATA.monthsByPlatform[state.platform]) || [];
+      while (sel.firstChild) sel.removeChild(sel.firstChild);
+      const allOpt = document.createElement('option');
+      allOpt.value = 'ALL';
+      allOpt.textContent = 'Todo o Histórico (Acumulado)';
+      sel.appendChild(allOpt);
+      for (const m of months) {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        sel.appendChild(opt);
+      }
+      if (state.month !== 'ALL' && !months.includes(state.month)) state.month = 'ALL';
+      sel.value = state.month;
+    }
+
+    function renderBars(containerId, players, key, color, digits, minScale) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const sorted = [...players].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0));
+      const maxVal = Math.max(minScale, ...sorted.map((p) => Number(p[key] || 0)));
+      while (box.firstChild) box.removeChild(box.firstChild);
+
+      for (const p of sorted) {
+        const row = document.createElement('div');
+        row.className = 'hbar-row';
+        const name = document.createElement('span');
+        name.className = 'hbar-name';
+        name.textContent = String(p.nick || '');
+        const track = document.createElement('div');
+        track.className = 'progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'progress-fill';
+        fill.style.width = `${Math.min(100, (Number(p[key] || 0) / maxVal) * 100).toFixed(1)}%`;
+        fill.style.background = color;
+        track.appendChild(fill);
+        const val = document.createElement('span');
+        val.className = 'hbar-val tabular';
+        val.textContent = fmtDec(p[key], digits);
+        row.appendChild(name);
+        row.appendChild(track);
+        row.appendChild(val);
+        box.appendChild(row);
+      }
+    }
+
+    function renderTable(players) {
+      const tbody = document.getElementById('cmp-tbody');
+      if (!tbody) return;
+      const sorted = [...players].sort((a, b) => {
+        if (state.sortKey === 'nick') {
+          const cmp = String(a.nick || '').localeCompare(String(b.nick || ''), 'pt-BR');
+          return state.sortDir === 'asc' ? cmp : -cmp;
+        }
+        const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
+        return state.sortDir === 'asc' ? diff : -diff;
+      });
+      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+      for (const p of sorted) {
+        const tr = document.createElement('tr');
+        const cells = [
+          { text: String(p.nick || ''), cls: 'player-name' },
+          { text: fmtInt(p.matches), cls: 'num tabular' },
+          { text: `${fmtDec(p.win_rate, 1)}%`, cls: `num tabular ${Number(p.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}` },
+          { text: fmtDec(p.kdr, 2), cls: 'num tabular' },
+          { text: fmtDec(p.adr, 1), cls: 'num tabular' },
+          { text: `${fmtDec(p.hs_percent, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.kast_percent, 1)}%`, cls: 'num tabular' },
+          { text: fmtInt(p.first_kills), cls: 'num tabular' },
+          { text: fmtInt(p.multi_kills), cls: 'num tabular' },
+        ];
+        for (const c of cells) {
+          const td = document.createElement('td');
+          td.className = c.cls;
+          td.textContent = c.text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      setText('cmp-count-pill', `${sorted.length} jogadores`);
+    }
+
+    function renderAll() {
+      const t0 = performance.now();
+      document.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-platform') === state.platform);
+      });
+      setText('cmp-pill-platform', PLATFORM_LABELS[state.platform] || state.platform);
+      setText('cmp-pill-period', state.month === 'ALL' ? 'Todo o Histórico Consolidado' : `Mês: ${state.month}`);
+
+      const slice = DATA.slices && DATA.slices[`${state.platform}::${state.month}`];
+      const players = (slice && slice.players) || [];
+      const top = (k) => [...players].sort((a, b) => Number(b[k] || 0) - Number(a[k] || 0))[0];
+
+      const tAdr = top('adr');
+      const tKdr = top('kdr');
+      const tWr = top('win_rate');
+      const tMatches = top('matches');
+      setText('hl-adr-nick', tAdr ? tAdr.nick : '-');
+      setText('hl-adr-sub', tAdr ? `${fmtDec(tAdr.adr, 1)} ADR` : '-');
+      setText('hl-kdr-nick', tKdr ? tKdr.nick : '-');
+      setText('hl-kdr-sub', tKdr ? `${fmtDec(tKdr.kdr, 2)} K/D` : '-');
+      setText('hl-wr-nick', tWr ? tWr.nick : '-');
+      setText('hl-wr-sub', tWr ? `${fmtDec(tWr.win_rate, 1)}%` : '-');
+      setText('hl-matches-nick', tMatches ? tMatches.nick : '-');
+      setText('hl-matches-sub', tMatches ? `${fmtInt(tMatches.matches)} jogos` : '-');
+
+      renderBars('bars-adr', players, 'adr', '#f97316', 1, 100);
+      renderBars('bars-kdr', players, 'kdr', '#38bdf8', 2, 1.5);
+      renderTable(players);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('platform', state.platform);
+      url.searchParams.set('month', state.month);
+      window.history.replaceState({}, '', url.toString());
+      setText('cmp-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const reqPlat = params.get('platform');
+    const reqMonth = params.get('month');
+    if (reqPlat && ['TODOS', 'GC', 'STEAM'].includes(reqPlat)) state.platform = reqPlat;
+    populateMonths();
+    if (reqMonth && DATA.slices && DATA.slices[`${state.platform}::${reqMonth}`]) {
+      state.month = reqMonth;
+      const sel = document.getElementById('cmp-month-select');
+      if (sel) sel.value = reqMonth;
+    }
+    if (state.platform !== 'TODOS' || state.month !== 'ALL') renderAll();
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-platform');
+        if (!p || p === state.platform) return;
+        state.platform = p;
+        populateMonths();
+        renderAll();
+      });
+    });
+
+    document.getElementById('cmp-month-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.month = String(t.value);
+        renderAll();
+      }
+    });
+
+    document.querySelectorAll('.squad-table th[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (!key) return;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = key === 'nick' ? 'asc' : 'desc';
+        }
+        const slice = DATA.slices && DATA.slices[`${state.platform}::${state.month}`];
+        if (slice) renderTable(slice.players);
+      });
+    });
+  </script>
+</Layout>

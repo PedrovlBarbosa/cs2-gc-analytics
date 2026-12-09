@@ -1,0 +1,56 @@
+---
+interface Props {
+  active: 'squad' | 'comparativo' | 'gc' | 'leetify' | 'perfil' | 'mapas' | 'partidas';
+}
+
+const { active } = Astro.props;
+
+const activeLinks = [
+  { id: 'squad', label: 'Squad', href: '/' },
+  { id: 'comparativo', label: 'Comparativo', href: '/comparativo' },
+  { id: 'gc', label: 'GC Avançado', href: '/gc' },
+  { id: 'leetify', label: 'Leetify', href: '/leetify' },
+  { id: 'perfil', label: 'Perfil', href: '/perfil' },
+  { id: 'mapas', label: 'Mapas', href: '/mapas' },
+  { id: 'partidas', label: 'Partidas', href: '/partidas' },
+] as const;
+---
+
+<nav class="top-nav" aria-label="Navegação principal">
+  <div class="top-nav-inner">
+    <a href="/" class="brand-link" data-preserve-query>
+      <img src="/favicon.svg" alt="CS2 Discordial" width="24" height="24" class="brand-icon" />
+      <span class="brand-text">CS2 Discordial</span>
+    </a>
+
+    <div class="nav-links">
+      {activeLinks.map((item) => (
+        <a
+          href={item.href}
+          data-preserve-query
+          class={`nav-link ${active === item.id ? 'is-active' : ''}`}
+          aria-current={active === item.id ? 'page' : undefined}
+        >
+          {item.label}
+        </a>
+      ))}
+    </div>
+  </div>
+</nav>
+
+<script>
+  document.querySelectorAll('a[data-preserve-query]').forEach((anchor) => {
+    anchor.addEventListener('click', (ev) => {
+      const target = ev.currentTarget;
+      if (!(target instanceof HTMLAnchorElement)) return;
+      const currentParams = new URLSearchParams(window.location.search);
+      const plat = currentParams.get('platform');
+      const month = currentParams.get('month');
+      if (!plat && !month) return;
+      const nextUrl = new URL(target.getAttribute('href') || '/', window.location.origin);
+      if (plat) nextUrl.searchParams.set('platform', plat);
+      if (month) nextUrl.searchParams.set('month', month);
+      target.href = `${nextUrl.pathname}${nextUrl.search}`;
+    });
+  });
+</script>

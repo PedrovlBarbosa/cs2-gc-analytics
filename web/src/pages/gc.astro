@@ -1,0 +1,297 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import gcData from '../data/gc-advanced.json';
+
+const slices = gcData.slices as Record<string, Array<Record<string, any>>>;
+const rows = slices['ALL'] ?? [];
+const months = (gcData.months ?? []) as string[];
+
+const topBy = (arr: Array<Record<string, any>>, key: string) =>
+  [...arr].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0))[0] ?? null;
+
+const topGc = topBy(rows, 'avg_gc_rating');
+const topEntry = topBy(rows, 'entry_success_rate');
+const topClutch = topBy(rows, 'clutch_win_rate');
+const topUtil = topBy(rows, 'avg_util_damage');
+
+const gcSorted = [...rows].sort((a, b) => Number(b.avg_gc_rating || 0) - Number(a.avg_gc_rating || 0));
+const entrySorted = [...rows].sort((a, b) => Number(b.entry_success_rate || 0) - Number(a.entry_success_rate || 0));
+const maxGc = Math.max(1.5, ...gcSorted.map((p) => Number(p.avg_gc_rating || 0)));
+
+const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
+---
+
+<Layout title="Estatísticas Avançadas GC — CS2 Discordial">
+  <NavBar active="gc" />
+  <main class="page-shell">
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Aba 3</div>
+        <h1 class="hero-title">Novas Estatísticas GC</h1>
+        <p class="hero-subtitle">Entries, Trades, Clutches, Utilitárias, Head Accuracy e Round Swing da Gamers Club.</p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange" id="gc-pill-period">Todo o Histórico Consolidado</span>
+        <span class="pill pill-sky">Gamers Club</span>
+      </div>
+    </header>
+
+    <section class="filter-bar">
+      <div class="filter-group">
+        <label class="filter-label" for="gc-month-select">Período GC</label>
+        <select id="gc-month-select" class="month-select">
+          <option value="ALL" selected>Todo o Histórico (Acumulado)</option>
+          {months.map((m) => <option value={m}>{m}</option>)}
+        </select>
+      </div>
+      <span class="perf-badge mono" id="gc-perf-badge">SSR estático • 0 ms</span>
+    </section>
+
+    <section class="highlight-grid">
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">Melhor GC Rating</span><span class="metric-badge">RATING</span></div>
+        <div class="metric-value" id="gc-hl-rating-nick">{topGc?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-rating-sub">{topGc ? `${fmtDec(topGc.avg_gc_rating, 2)} Rating` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">Melhor Entry%</span><span class="metric-badge">OPENING</span></div>
+        <div class="metric-value" id="gc-hl-entry-nick">{topEntry?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-entry-sub">{topEntry ? `${fmtDec(topEntry.entry_success_rate, 1)}%` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Melhor Clutch%</span><span class="metric-badge">1vX</span></div>
+        <div class="metric-value" id="gc-hl-clutch-nick">{topClutch?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-clutch-sub">{topClutch ? `${fmtDec(topClutch.clutch_win_rate, 1)}%` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Mais Dano Utilitária</span><span class="metric-badge">UTIL</span></div>
+        <div class="metric-value" id="gc-hl-util-nick">{topUtil?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-util-sub">{topUtil ? `${fmtDec(topUtil.avg_util_damage, 1)} dmg/j` : '-'}</div>
+      </article>
+    </section>
+
+    <section class="two-col">
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">GC Rating Médio</h2>
+            <p class="card-subtitle">Índice oficial de impacto da Gamers Club</p>
+          </div>
+        </div>
+        <div class="hbar-list" id="gc-bars-rating">
+          {gcSorted.map((p) => (
+            <div class="hbar-row">
+              <span class="hbar-name">{p.nick}</span>
+              <div class="progress-track">
+                <div class="progress-fill" style={`width:${(Number(p.avg_gc_rating || 0) / maxGc * 100).toFixed(1)}%;background:#f97316;`}></div>
+              </div>
+              <span class="hbar-val tabular">{fmtDec(p.avg_gc_rating, 2)}</span>
+            </div>
+          ))}
+        </div>
+      </article>
+
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Taxa de Sucesso em Entry (%)</h2>
+            <p class="card-subtitle">Aproveitamento em duelos de abertura</p>
+          </div>
+        </div>
+        <div class="hbar-list" id="gc-bars-entry">
+          {entrySorted.map((p) => (
+            <div class="hbar-row">
+              <span class="hbar-name">{p.nick}</span>
+              <div class="progress-track">
+                <div class="progress-fill" style={`width:${Math.min(100, Number(p.entry_success_rate || 0))}%;background:#a855f7;`}></div>
+              </div>
+              <span class="hbar-val tabular">{fmtDec(p.entry_success_rate, 1)}%</span>
+            </div>
+          ))}
+        </div>
+      </article>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Tabela Completa GC Avançado</h2>
+          <p class="card-subtitle">Clique nos cabeçalhos para ordenar</p>
+        </div>
+        <span class="pill tabular" id="gc-count-pill">{rows.length} jogadores</span>
+      </div>
+      <div class="table-wrap">
+        <table class="squad-table">
+          <thead>
+            <tr>
+              <th data-sort="nick">Jogador</th>
+              <th class="num" data-sort="analyzed_matches">Jogos</th>
+              <th class="num" data-sort="avg_gc_rating">GC Rating ↓</th>
+              <th class="num" data-sort="avg_round_swing">Swing</th>
+              <th class="num" data-sort="entry_success_rate">Entry%</th>
+              <th class="num" data-sort="avg_trade_rate">Trade%</th>
+              <th class="num" data-sort="clutch_win_rate">Clutch%</th>
+              <th class="num" data-sort="avg_util_damage">Util Dmg</th>
+              <th class="num" data-sort="avg_head_acc">Head Acc%</th>
+            </tr>
+          </thead>
+          <tbody id="gc-tbody">
+            {rows.map((p) => (
+              <tr>
+                <td class="player-name">{p.nick}</td>
+                <td class="num tabular">{fmtInt(p.analyzed_matches)}</td>
+                <td class="num tabular">{fmtDec(p.avg_gc_rating, 2)}</td>
+                <td class="num tabular">{fmtDec(p.avg_round_swing, 2)}%</td>
+                <td class="num tabular">{fmtDec(p.entry_success_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_trade_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.clutch_win_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_util_damage, 1)}</td>
+                <td class="num tabular">{fmtDec(p.avg_head_acc, 1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script id="gc-adv-data" type="application/json" set:html={JSON.stringify(gcData)}></script>
+  <script>
+    const DATA = JSON.parse(document.getElementById('gc-adv-data')?.textContent || '{}');
+    const state = { month: 'ALL', sortKey: 'avg_gc_rating', sortDir: 'desc' };
+
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function renderBars(containerId, rows, key, color, digits, scaleMin, suffix = '') {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const sorted = [...rows].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0));
+      const maxVal = Math.max(scaleMin, ...sorted.map((p) => Number(p[key] || 0)));
+      while (box.firstChild) box.removeChild(box.firstChild);
+      for (const p of sorted) {
+        const row = document.createElement('div');
+        row.className = 'hbar-row';
+        const name = document.createElement('span');
+        name.className = 'hbar-name';
+        name.textContent = String(p.nick || '');
+        const track = document.createElement('div');
+        track.className = 'progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'progress-fill';
+        fill.style.width = `${Math.min(100, (Number(p[key] || 0) / maxVal) * 100).toFixed(1)}%`;
+        fill.style.background = color;
+        track.appendChild(fill);
+        const val = document.createElement('span');
+        val.className = 'hbar-val tabular';
+        val.textContent = `${fmtDec(p[key], digits)}${suffix}`;
+        row.appendChild(name);
+        row.appendChild(track);
+        row.appendChild(val);
+        box.appendChild(row);
+      }
+    }
+
+    function renderTable(rows) {
+      const tbody = document.getElementById('gc-tbody');
+      if (!tbody) return;
+      const sorted = [...rows].sort((a, b) => {
+        if (state.sortKey === 'nick') {
+          const cmp = String(a.nick || '').localeCompare(String(b.nick || ''), 'pt-BR');
+          return state.sortDir === 'asc' ? cmp : -cmp;
+        }
+        const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
+        return state.sortDir === 'asc' ? diff : -diff;
+      });
+      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+      for (const p of sorted) {
+        const tr = document.createElement('tr');
+        const cells = [
+          { text: String(p.nick || ''), cls: 'player-name' },
+          { text: fmtInt(p.analyzed_matches), cls: 'num tabular' },
+          { text: fmtDec(p.avg_gc_rating, 2), cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_round_swing, 2)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.entry_success_rate, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_trade_rate, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.clutch_win_rate, 1)}%`, cls: 'num tabular' },
+          { text: fmtDec(p.avg_util_damage, 1), cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_head_acc, 1)}%`, cls: 'num tabular' },
+        ];
+        for (const c of cells) {
+          const td = document.createElement('td');
+          td.className = c.cls;
+          td.textContent = c.text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      setText('gc-count-pill', `${sorted.length} jogadores`);
+    }
+
+    function renderAll() {
+      const t0 = performance.now();
+      const rows = (DATA.slices && DATA.slices[state.month]) || [];
+      setText('gc-pill-period', state.month === 'ALL' ? 'Todo o Histórico Consolidado' : `Mês: ${state.month}`);
+      const top = (k) => [...rows].sort((a, b) => Number(b[k] || 0) - Number(a[k] || 0))[0];
+
+      const tGc = top('avg_gc_rating');
+      const tEn = top('entry_success_rate');
+      const tCl = top('clutch_win_rate');
+      const tUt = top('avg_util_damage');
+      setText('gc-hl-rating-nick', tGc ? tGc.nick : '-');
+      setText('gc-hl-rating-sub', tGc ? `${fmtDec(tGc.avg_gc_rating, 2)} Rating` : '-');
+      setText('gc-hl-entry-nick', tEn ? tEn.nick : '-');
+      setText('gc-hl-entry-sub', tEn ? `${fmtDec(tEn.entry_success_rate, 1)}%` : '-');
+      setText('gc-hl-clutch-nick', tCl ? tCl.nick : '-');
+      setText('gc-hl-clutch-sub', tCl ? `${fmtDec(tCl.clutch_win_rate, 1)}%` : '-');
+      setText('gc-hl-util-nick', tUt ? tUt.nick : '-');
+      setText('gc-hl-util-sub', tUt ? `${fmtDec(tUt.avg_util_damage, 1)} dmg/j` : '-');
+
+      renderBars('gc-bars-rating', rows, 'avg_gc_rating', '#f97316', 2, 1.5);
+      renderBars('gc-bars-entry', rows, 'entry_success_rate', '#a855f7', 1, 100, '%');
+      renderTable(rows);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('month', state.month);
+      window.history.replaceState({}, '', url.toString());
+      setText('gc-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const reqMonth = params.get('month');
+    if (reqMonth && DATA.slices && DATA.slices[reqMonth]) {
+      state.month = reqMonth;
+      const sel = document.getElementById('gc-month-select');
+      if (sel) sel.value = reqMonth;
+      renderAll();
+    }
+
+    document.getElementById('gc-month-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.month = String(t.value);
+        renderAll();
+      }
+    });
+
+    document.querySelectorAll('.squad-table th[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (!key) return;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = key === 'nick' ? 'asc' : 'desc';
+        }
+        renderTable((DATA.slices && DATA.slices[state.month]) || []);
+      });
+    });
+  </script>
+</Layout>

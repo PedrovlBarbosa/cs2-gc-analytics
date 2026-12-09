@@ -7,3 +7,8 @@ __pycache__/
 
 # Arquivos de log e testes
 *.log
+
+# Astro POC build & dependencies
+web/node_modules/
+web/dist/
+web/.astro/

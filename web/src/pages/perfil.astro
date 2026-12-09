@@ -1,0 +1,322 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import profilesData from '../data/profiles.json';
+
+const initialPlayer = profilesData.corePlayers[0] ?? 'KrannDy';
+const initialPlatform = 'TODOS';
+const playersMap = profilesData.players as Record<string, any>;
+const pEntry = playersMap[initialPlayer] ?? Object.values(playersMap)[0];
+const pPlat = pEntry?.byPlatform?.[initialPlatform] ?? {};
+const summary = pPlat.summary ?? {};
+const history = (pPlat.history ?? []) as Array<Record<string, any>>;
+
+const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
+
+function buildPolyline(items: Array<Record<string, any>>, key: string, minV: number, maxV: number) {
+  if (!items.length) return '';
+  const w = 640;
+  const h = 180;
+  const padX = 28;
+  const padY = 18;
+  const span = Math.max(0.01, maxV - minV);
+  return items
+    .map((item, idx) => {
+      const x = items.length === 1 ? w / 2 : padX + (idx / (items.length - 1)) * (w - padX * 2);
+      const val = Math.max(minV, Math.min(maxV, Number(item[key] || 0)));
+      const y = h - padY - ((val - minV) / span) * (h - padY * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+const adrVals = history.map((h) => Number(h.adr || 0));
+const adrMin = adrVals.length ? Math.floor(Math.min(...adrVals) - 5) : 50;
+const adrMax = adrVals.length ? Math.ceil(Math.max(...adrVals) + 5) : 110;
+const adrPoints = buildPolyline(history, 'adr', adrMin, adrMax);
+const hb = summary.hitbox ?? { head: 0, chest: 0, stomach: 0, arms: 0, legs: 0 };
+---
+
+<Layout title="Perfil Individual — CS2 Discordial">
+  <NavBar active="perfil" />
+  <main class="page-shell">
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Aba 5</div>
+        <h1 class="hero-title" id="prof-title">Perfil: {initialPlayer}</h1>
+        <p class="hero-subtitle">Histórico mensal acumulado, evolução de ADR e perfil anatômico de mira.</p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange" id="prof-pill-player">{initialPlayer}</span>
+        <span class="pill pill-sky" id="prof-pill-platform">Todas as Plataformas</span>
+      </div>
+    </header>
+
+    <section class="filter-bar">
+      <div class="filter-group">
+        <label class="filter-label" for="player-select">Jogador</label>
+        <select id="player-select" class="month-select">
+          {profilesData.corePlayers.map((nick) => (
+            <option value={nick} selected={nick === initialPlayer}>{nick}</option>
+          ))}
+        </select>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">Plataforma</span>
+        <div class="segmented" role="group" aria-label="Plataforma">
+          <button type="button" class="seg-btn is-active" data-platform="TODOS">Todas</button>
+          <button type="button" class="seg-btn" data-platform="GC">Gamers Club</button>
+          <button type="button" class="seg-btn" data-platform="STEAM">Steam</button>
+        </div>
+        <span class="perf-badge mono" id="prof-perf-badge">SSR estático • 0 ms</span>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Partidas</span></div>
+        <div class="metric-value tabular" id="prof-matches">{fmtInt(summary.matches)}</div>
+        <div class="metric-sub tabular" id="prof-record">{fmtInt(summary.wins)}V - {fmtInt(summary.loss)}D</div>
+      </article>
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Win Rate</span></div>
+        <div class="metric-value tabular" id="prof-wr">{fmtDec(summary.win_rate, 1)}%</div>
+        <div class="metric-sub">Taxa de Vitória</div>
+      </article>
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">K/D Ratio</span></div>
+        <div class="metric-value tabular" id="prof-kdr">{fmtDec(summary.kdr, 2)}</div>
+        <div class="metric-sub tabular" id="prof-kd-sub">{fmtInt(summary.kills)} K / {fmtInt(summary.deaths)} D</div>
+      </article>
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">ADR Médio</span></div>
+        <div class="metric-value tabular" id="prof-adr">{fmtDec(summary.adr, 1)}</div>
+        <div class="metric-sub">Dano / Round</div>
+      </article>
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">Headshot %</span></div>
+        <div class="metric-value tabular" id="prof-hs">{fmtDec(summary.hs_percent, 1)}%</div>
+        <div class="metric-sub">Precisão na Cabeça</div>
+      </article>
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">KAST %</span></div>
+        <div class="metric-value tabular" id="prof-kast">{fmtDec(summary.kast_percent, 1)}%</div>
+        <div class="metric-sub">Consistência de Round</div>
+      </article>
+    </section>
+
+    <section class="two-col">
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Evolução Mensal de ADR</h2>
+            <p class="card-subtitle" id="prof-trend-sub">{history.length} meses com partidas registradas</p>
+          </div>
+          <span class="pill pill-orange tabular" id="prof-trend-range">{adrMin} – {adrMax} ADR</span>
+        </div>
+        <div class="chart-box">
+          <svg class="trend-svg" viewBox="0 0 640 180" id="prof-trend-svg">
+            <line x1="28" y1="18" x2="612" y2="18" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+            <line x1="28" y1="90" x2="612" y2="90" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+            <line x1="28" y1="162" x2="612" y2="162" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+            <polyline id="prof-adr-line" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points={adrPoints} />
+          </svg>
+        </div>
+      </article>
+
+      <article class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Distribuição de Hitbox Individual</h2>
+            <p class="card-subtitle">Percentual de acertos por região do corpo</p>
+          </div>
+        </div>
+        <div class="hitbox-bars">
+          <div class="pillar-row">
+            <div class="pillar-meta"><span style="color:#fbbf24;font-weight:700;">Cabeça (Head)</span><span class="tabular" id="phb-val-head">{fmtDec(hb.head, 1)}%</span></div>
+            <div class="progress-track"><div class="progress-fill" id="phb-bar-head" style={`width:${Math.min(100, hb.head)}%;background:#fbbf24;`}></div></div>
+          </div>
+          <div class="pillar-row">
+            <div class="pillar-meta"><span style="color:#38bdf8;font-weight:700;">Peito / Tórax</span><span class="tabular" id="phb-val-chest">{fmtDec(hb.chest, 1)}%</span></div>
+            <div class="progress-track"><div class="progress-fill" id="phb-bar-chest" style={`width:${Math.min(100, hb.chest)}%;background:#38bdf8;`}></div></div>
+          </div>
+          <div class="pillar-row">
+            <div class="pillar-meta"><span style="color:#10b981;font-weight:700;">Estômago</span><span class="tabular" id="phb-val-stomach">{fmtDec(hb.stomach, 1)}%</span></div>
+            <div class="progress-track"><div class="progress-fill" id="phb-bar-stomach" style={`width:${Math.min(100, hb.stomach)}%;background:#10b981;`}></div></div>
+          </div>
+          <div class="pillar-row">
+            <div class="pillar-meta"><span style="color:#a855f7;font-weight:700;">Braços</span><span class="tabular" id="phb-val-arms">{fmtDec(hb.arms, 1)}%</span></div>
+            <div class="progress-track"><div class="progress-fill" id="phb-bar-arms" style={`width:${Math.min(100, hb.arms)}%;background:#a855f7;`}></div></div>
+          </div>
+          <div class="pillar-row">
+            <div class="pillar-meta"><span style="color:#ef4444;font-weight:700;">Pernas</span><span class="tabular" id="phb-val-legs">{fmtDec(hb.legs, 1)}%</span></div>
+            <div class="progress-track"><div class="progress-fill" id="phb-bar-legs" style={`width:${Math.min(100, hb.legs)}%;background:#ef4444;`}></div></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Histórico Mês a Mês</h2>
+          <p class="card-subtitle">Desempenho cronológico do jogador selecionado</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="squad-table">
+          <thead>
+            <tr>
+              <th>Mês</th>
+              <th class="num">Partidas</th>
+              <th class="num">WR%</th>
+              <th class="num">K/D</th>
+              <th class="num">ADR</th>
+              <th class="num">HS%</th>
+              <th class="num">KAST%</th>
+            </tr>
+          </thead>
+          <tbody id="prof-tbody">
+            {[...history].reverse().map((h) => (
+              <tr>
+                <td class="player-name mono">{h.month}</td>
+                <td class="num tabular">{fmtInt(h.matches)}</td>
+                <td class={`num tabular ${Number(h.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}`}>{fmtDec(h.win_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(h.kdr, 2)}</td>
+                <td class="num tabular">{fmtDec(h.adr, 1)}</td>
+                <td class="num tabular">{fmtDec(h.hs_percent, 1)}%</td>
+                <td class="num tabular">{fmtDec(h.kast_percent, 1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script id="profiles-data" type="application/json" set:html={JSON.stringify(profilesData)}></script>
+  <script>
+    const DATA = JSON.parse(document.getElementById('profiles-data')?.textContent || '{}');
+    const PLATFORM_LABELS = { TODOS: 'Todas as Plataformas', GC: 'Gamers Club', STEAM: 'Steam (Premier & MM)' };
+    const state = {
+      player: (DATA.corePlayers && DATA.corePlayers[0]) || 'KrannDy',
+      platform: 'TODOS',
+    };
+
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function renderProfile() {
+      const t0 = performance.now();
+      document.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-platform') === state.platform);
+      });
+      setText('prof-title', `Perfil: ${state.player}`);
+      setText('prof-pill-player', state.player);
+      setText('prof-pill-platform', PLATFORM_LABELS[state.platform] || state.platform);
+
+      const entry = DATA.players && DATA.players[state.player];
+      const platData = (entry && entry.byPlatform && entry.byPlatform[state.platform]) || {};
+      const s = platData.summary || { matches: 0, wins: 0, loss: 0, win_rate: 0, kdr: 0, kills: 0, deaths: 0, adr: 0, hs_percent: 0, kast_percent: 0, hitbox: {} };
+      const hist = platData.history || [];
+
+      setText('prof-matches', fmtInt(s.matches));
+      setText('prof-record', `${fmtInt(s.wins)}V - ${fmtInt(s.loss)}D`);
+      setText('prof-wr', `${fmtDec(s.win_rate, 1)}%`);
+      setText('prof-kdr', fmtDec(s.kdr, 2));
+      setText('prof-kd-sub', `${fmtInt(s.kills)} K / ${fmtInt(s.deaths)} D`);
+      setText('prof-adr', fmtDec(s.adr, 1));
+      setText('prof-hs', `${fmtDec(s.hs_percent, 1)}%`);
+      setText('prof-kast', `${fmtDec(s.kast_percent, 1)}%`);
+
+      const adrVals = hist.map((h) => Number(h.adr || 0));
+      const adrMin = adrVals.length ? Math.floor(Math.min(...adrVals) - 5) : 50;
+      const adrMax = adrVals.length ? Math.ceil(Math.max(...adrVals) + 5) : 110;
+      const span = Math.max(0.01, adrMax - adrMin);
+      const pts = hist
+        .map((item, idx) => {
+          const x = hist.length === 1 ? 320 : 28 + (idx / (hist.length - 1)) * (640 - 56);
+          const v = Math.max(adrMin, Math.min(adrMax, Number(item.adr || 0)));
+          const y = 180 - 18 - ((v - adrMin) / span) * (180 - 36);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(' ');
+      const poly = document.getElementById('prof-adr-line');
+      if (poly) poly.setAttribute('points', pts);
+      setText('prof-trend-sub', `${hist.length} meses com partidas registradas`);
+      setText('prof-trend-range', `${adrMin} – ${adrMax} ADR`);
+
+      const hb = s.hitbox || {};
+      for (const part of ['head', 'chest', 'stomach', 'arms', 'legs']) {
+        setText(`phb-val-${part}`, `${fmtDec(hb[part], 1)}%`);
+        const bar = document.getElementById(`phb-bar-${part}`);
+        if (bar) bar.style.width = `${Math.min(100, Number(hb[part] || 0))}%`;
+      }
+
+      const tbody = document.getElementById('prof-tbody');
+      if (tbody) {
+        while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+        for (const h of [...hist].reverse()) {
+          const tr = document.createElement('tr');
+          const cells = [
+            { text: String(h.month || ''), cls: 'player-name mono' },
+            { text: fmtInt(h.matches), cls: 'num tabular' },
+            { text: `${fmtDec(h.win_rate, 1)}%`, cls: `num tabular ${Number(h.win_rate) >= 50 ? 'wr-good' : 'wr-bad'}` },
+            { text: fmtDec(h.kdr, 2), cls: 'num tabular' },
+            { text: fmtDec(h.adr, 1), cls: 'num tabular' },
+            { text: `${fmtDec(h.hs_percent, 1)}%`, cls: 'num tabular' },
+            { text: `${fmtDec(h.kast_percent, 1)}%`, cls: 'num tabular' },
+          ];
+          for (const c of cells) {
+            const td = document.createElement('td');
+            td.className = c.cls;
+            td.textContent = c.text;
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+      }
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('player', state.player);
+      url.searchParams.set('platform', state.platform);
+      window.history.replaceState({}, '', url.toString());
+      setText('prof-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const reqPlayer = params.get('player');
+    const reqPlat = params.get('platform');
+    if (reqPlayer && DATA.players && DATA.players[reqPlayer]) {
+      state.player = reqPlayer;
+      const sel = document.getElementById('player-select');
+      if (sel) sel.value = reqPlayer;
+    }
+    if (reqPlat && ['TODOS', 'GC', 'STEAM'].includes(reqPlat)) state.platform = reqPlat;
+    if (state.player !== ((DATA.corePlayers && DATA.corePlayers[0]) || 'KrannDy') || state.platform !== 'TODOS') {
+      renderProfile();
+    }
+
+    document.getElementById('player-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.player = String(t.value);
+        renderProfile();
+      }
+    });
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-platform');
+        if (!p || p === state.platform) return;
+        state.platform = p;
+        renderProfile();
+      });
+    });
+  </script>
+</Layout>

@@ -1,0 +1,332 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import matchesData from '../data/matches.json';
+
+const initialPlatform = 'TODOS';
+const matchesByPlat = matchesData.matchesByPlatform as Record<string, Array<Record<string, any>>>;
+const matches = matchesByPlat[initialPlatform] ?? [];
+const months = (matchesData.monthsByPlatform as Record<string, string[]>)[initialPlatform] ?? [];
+const mapsList = [...new Set(matches.map((m) => String(m.map || '')).filter(Boolean))].sort();
+
+const wins = matches.filter((m) => Number(m.win) === 1).length;
+const losses = matches.length - wins;
+const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
+---
+
+<Layout title="Partidas Recentes — CS2 Discordial">
+  <NavBar active="partidas" />
+  <main class="page-shell">
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Aba 7</div>
+        <h1 class="hero-title">Partidas Recentes</h1>
+        <p class="hero-subtitle">Histórico das últimas 150 partidas por plataforma com placar e scoreboard do squad.</p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange" id="mat-pill-count">{matches.length} partidas exibidas</span>
+        <span class="pill pill-sky" id="mat-pill-platform">Todas as Plataformas</span>
+      </div>
+    </header>
+
+    <section class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">Plataforma</span>
+        <div class="segmented" role="group" aria-label="Plataforma">
+          <button type="button" class="seg-btn is-active" data-platform="TODOS">Todas</button>
+          <button type="button" class="seg-btn" data-platform="GC">Gamers Club</button>
+          <button type="button" class="seg-btn" data-platform="STEAM">Steam</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <select id="mat-month-select" class="month-select" aria-label="Filtrar por mês">
+          <option value="ALL" selected>Todos os Meses</option>
+          {months.map((m) => <option value={m}>{m}</option>)}
+        </select>
+        <select id="mat-map-select" class="month-select" aria-label="Filtrar por mapa">
+          <option value="ALL" selected>Todos os Mapas</option>
+          {mapsList.map((mp) => <option value={mp}>{mp}</option>)}
+        </select>
+        <select id="mat-player-select" class="month-select" aria-label="Filtrar por jogador">
+          <option value="ALL" selected>Todos os Jogadores</option>
+          {matchesData.corePlayers.map((nick) => <option value={nick}>{nick}</option>)}
+        </select>
+        <span class="perf-badge mono" id="mat-perf-badge">SSR estático • 0 ms</span>
+      </div>
+    </section>
+
+    <section class="highlight-grid">
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top"><span class="metric-label">Partidas Filtradas</span></div>
+        <div class="metric-value tabular" id="mat-kpi-total">{matches.length}</div>
+        <div class="metric-sub">Máx. 150 mais recentes</div>
+      </article>
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Vitórias</span></div>
+        <div class="metric-value tabular" id="mat-kpi-wins">{wins}</div>
+        <div class="metric-sub">Resultados positivos</div>
+      </article>
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">Derrotas</span></div>
+        <div class="metric-value tabular" id="mat-kpi-losses">{losses}</div>
+        <div class="metric-sub">Resultados negativos</div>
+      </article>
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">Win Rate</span></div>
+        <div class="metric-value tabular" id="mat-kpi-wr">{wr}%</div>
+        <div class="metric-sub">Aproveitamento no recorte</div>
+      </article>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Histórico & Scoreboard do Squad</h2>
+          <p class="card-subtitle">Clique em qualquer partida para expandir os stats individuais do squad</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="squad-table">
+          <thead>
+            <tr>
+              <th>Resultado</th>
+              <th>Mapa</th>
+              <th>Placar</th>
+              <th>Plataforma</th>
+              <th>Mês</th>
+              <th>Squad na Partida</th>
+            </tr>
+          </thead>
+          <tbody id="mat-tbody">
+            {matches.slice(0, 60).map((m) => (
+              <tr class="match-row" data-mid={m.match_id}>
+                <td>
+                  <span class={`form-badge ${Number(m.win) === 1 ? 'w' : 'l'}`}>
+                    {Number(m.win) === 1 ? 'W' : 'L'}
+                  </span>
+                </td>
+                <td class="player-name">{m.map}</td>
+                <td class="tabular">{m.score_a} - {m.score_b}</td>
+                <td>{m.platform}</td>
+                <td class="mono">{m.month}</td>
+                <td>{(m.squad || []).map((p: any) => p.nick).join(', ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script id="matches-data" type="application/json" set:html={JSON.stringify(matchesData)}></script>
+  <script>
+    const DATA = JSON.parse(document.getElementById('matches-data')?.textContent || '{}');
+    const PLATFORM_LABELS = { TODOS: 'Todas as Plataformas', GC: 'Gamers Club', STEAM: 'Steam (Premier & MM)' };
+    const state = { platform: 'TODOS', month: 'ALL', map: 'ALL', player: 'ALL', openId: null };
+
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function populateSelectors() {
+      const list = (DATA.matchesByPlatform && DATA.matchesByPlatform[state.platform]) || [];
+      const mSel = document.getElementById('mat-month-select');
+      const months = (DATA.monthsByPlatform && DATA.monthsByPlatform[state.platform]) || [];
+      if (mSel) {
+        while (mSel.firstChild) mSel.removeChild(mSel.firstChild);
+        const allOpt = document.createElement('option');
+        allOpt.value = 'ALL';
+        allOpt.textContent = 'Todos os Meses';
+        mSel.appendChild(allOpt);
+        for (const m of months) {
+          const opt = document.createElement('option');
+          opt.value = m;
+          opt.textContent = m;
+          mSel.appendChild(opt);
+        }
+        if (state.month !== 'ALL' && !months.includes(state.month)) state.month = 'ALL';
+        mSel.value = state.month;
+      }
+
+      const mapSel = document.getElementById('mat-map-select');
+      const maps = [...new Set(list.map((m) => String(m.map || '')).filter(Boolean))].sort();
+      if (mapSel) {
+        while (mapSel.firstChild) mapSel.removeChild(mapSel.firstChild);
+        const allMap = document.createElement('option');
+        allMap.value = 'ALL';
+        allMap.textContent = 'Todos os Mapas';
+        mapSel.appendChild(allMap);
+        for (const mp of maps) {
+          const opt = document.createElement('option');
+          opt.value = mp;
+          opt.textContent = mp;
+          mapSel.appendChild(opt);
+        }
+        if (state.map !== 'ALL' && !maps.includes(state.map)) state.map = 'ALL';
+        mapSel.value = state.map;
+      }
+    }
+
+    function createScoreboardRow(match) {
+      const tr = document.createElement('tr');
+      tr.className = 'match-scoreboard-row';
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      const box = document.createElement('div');
+      box.className = 'scoreboard-box';
+
+      const tbl = document.createElement('table');
+      tbl.className = 'squad-table';
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of ['Jogador', 'Kills', 'Deaths', 'ADR', 'HS%', 'GC Rating']) {
+        const th = document.createElement('th');
+        if (h !== 'Jogador') th.className = 'num';
+        th.textContent = h;
+        hr.appendChild(th);
+      }
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+
+      const tb = document.createElement('tbody');
+      for (const p of match.squad || []) {
+        const pr = document.createElement('tr');
+        const cells = [
+          { text: String(p.nick || ''), cls: 'player-name' },
+          { text: String(p.kills ?? 0), cls: 'num tabular' },
+          { text: String(p.deaths ?? 0), cls: 'num tabular' },
+          { text: Number(p.adr || 0).toFixed(1), cls: 'num tabular' },
+          { text: `${Number(p.hs_percent || 0).toFixed(1)}%`, cls: 'num tabular' },
+          { text: Number(p.gc_rating || 0).toFixed(2), cls: 'num tabular' },
+        ];
+        for (const c of cells) {
+          const cell = document.createElement('td');
+          cell.className = c.cls;
+          cell.textContent = c.text;
+          pr.appendChild(cell);
+        }
+        tb.appendChild(pr);
+      }
+      tbl.appendChild(tb);
+      box.appendChild(tbl);
+      td.appendChild(box);
+      tr.appendChild(td);
+      return tr;
+    }
+
+    function renderMatches() {
+      const t0 = performance.now();
+      document.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-platform') === state.platform);
+      });
+      setText('mat-pill-platform', PLATFORM_LABELS[state.platform] || state.platform);
+
+      const base = (DATA.matchesByPlatform && DATA.matchesByPlatform[state.platform]) || [];
+      const filtered = base.filter((m) => {
+        if (state.month !== 'ALL' && m.month !== state.month) return false;
+        if (state.map !== 'ALL' && m.map !== state.map) return false;
+        if (state.player !== 'ALL' && !(m.squad || []).some((p) => p.nick === state.player)) return false;
+        return true;
+      });
+
+      const wins = filtered.filter((m) => Number(m.win) === 1).length;
+      const losses = filtered.length - wins;
+      const wr = filtered.length ? ((wins / filtered.length) * 100).toFixed(1) : '0.0';
+      setText('mat-pill-count', `${filtered.length} partidas exibidas`);
+      setText('mat-kpi-total', String(filtered.length));
+      setText('mat-kpi-wins', String(wins));
+      setText('mat-kpi-losses', String(losses));
+      setText('mat-kpi-wr', `${wr}%`);
+
+      const tbody = document.getElementById('mat-tbody');
+      if (tbody) {
+        while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+        for (const m of filtered.slice(0, 80)) {
+          const tr = document.createElement('tr');
+          tr.className = 'match-row';
+          tr.setAttribute('data-mid', String(m.match_id));
+
+          const tdRes = document.createElement('td');
+          const badge = document.createElement('span');
+          badge.className = `form-badge ${Number(m.win) === 1 ? 'w' : 'l'}`;
+          badge.textContent = Number(m.win) === 1 ? 'W' : 'L';
+          tdRes.appendChild(badge);
+          tr.appendChild(tdRes);
+
+          const cells = [
+            { text: String(m.map || ''), cls: 'player-name' },
+            { text: `${m.score_a} - ${m.score_b}`, cls: 'tabular' },
+            { text: String(m.platform || ''), cls: '' },
+            { text: String(m.month || ''), cls: 'mono' },
+            { text: (m.squad || []).map((p) => p.nick).join(', '), cls: '' },
+          ];
+          for (const c of cells) {
+            const td = document.createElement('td');
+            td.className = c.cls;
+            td.textContent = c.text;
+            tr.appendChild(td);
+          }
+          tr.addEventListener('click', () => {
+            state.openId = state.openId === m.match_id ? null : m.match_id;
+            renderMatches();
+          });
+          tbody.appendChild(tr);
+
+          if (state.openId === m.match_id) {
+            tbody.appendChild(createScoreboardRow(m));
+          }
+        }
+      }
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('platform', state.platform);
+      url.searchParams.set('month', state.month);
+      window.history.replaceState({}, '', url.toString());
+      setText('mat-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const reqPlat = params.get('platform');
+    const reqMonth = params.get('month');
+    if (reqPlat && ['TODOS', 'GC', 'STEAM'].includes(reqPlat)) state.platform = reqPlat;
+    populateSelectors();
+    if (reqMonth) state.month = reqMonth;
+    renderMatches();
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-platform');
+        if (!p || p === state.platform) return;
+        state.platform = p;
+        populateSelectors();
+        renderMatches();
+      });
+    });
+
+    document.getElementById('mat-month-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.month = String(t.value);
+        renderMatches();
+      }
+    });
+
+    document.getElementById('mat-map-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.map = String(t.value);
+        renderMatches();
+      }
+    });
+
+    document.getElementById('mat-player-select')?.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (t && 'value' in t) {
+        state.player = String(t.value);
+        renderMatches();
+      }
+    });
+  </script>
+</Layout>
