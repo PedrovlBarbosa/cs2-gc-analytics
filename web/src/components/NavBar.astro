@@ -34,9 +34,6 @@ const activeLinks = [
           {item.label}
         </a>
       ))}
-      <button type="button" id="remote-sync-btn" class="sync-nav-btn" title="Disparar coleta e atualização remota">
-        ⚡ Sincronizar
-      </button>
     </div>
   </div>
 </nav>
@@ -55,38 +52,5 @@ const activeLinks = [
       if (month) nextUrl.searchParams.set('month', month);
       target.href = `${nextUrl.pathname}${nextUrl.search}`;
     });
-  });
-
-  document.getElementById('remote-sync-btn')?.addEventListener('click', async () => {
-    const btn = document.getElementById('remote-sync-btn');
-    if (!(btn instanceof HTMLButtonElement) || btn.disabled) return;
-
-    const savedPin = sessionStorage.getItem('cs2_sync_pin') || '';
-    const pin = window.prompt('Digite o PIN de sincronização (ou deixe vazio se não houver):', savedPin);
-    if (pin === null) return;
-
-    btn.disabled = true;
-    btn.textContent = '⏳ Sincronizando...';
-    try {
-      const res = await fetch('/api/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        if (pin) sessionStorage.setItem('cs2_sync_pin', pin);
-        btn.textContent = '✅ Iniciado (~1 min)';
-      } else {
-        btn.textContent = `❌ ${data.error || 'Erro'}`;
-      }
-    } catch {
-      btn.textContent = '❌ Erro de rede';
-    } finally {
-      setTimeout(() => {
-        btn.disabled = false;
-        btn.textContent = '⚡ Sincronizar';
-      }, 4000);
-    }
   });
 </script>
