@@ -82,3 +82,37 @@ jobs:
           else
             echo "Secrets CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID não configurados. Pulando deploy."
           fi
+
+      - name: Notificar Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -n "$DISCORD_WEBHOOK_URL" ]; then
+            python - <<'PY'
+          import json, os, requests
+          data = json.load(open("web/src/data/squad-poc.json", encoding="utf-8"))
+          s = data["slices"]["TODOS::ALL"]
+          t = s["totals"]
+          form = s["recentForm"]
+          payload = {
+              "embeds": [{
+                  "title": "🎯 CS2 Discordial — Estatísticas Atualizadas",
+                  "url": "https://cs2-discordial.pages.dev",
+                  "color": 16347926,
+                  "description": "Painel atualizado automaticamente com os dados mais recentes da Gamers Club e Leetify.",
+                  "fields": [
+                      {"name": "Partidas do Time", "value": f"{t['unique_matches']:,}".replace(",", "."), "inline": True},
+                      {"name": "Win Rate", "value": f"{t['unique_win_rate']:.1f}%", "inline": True},
+                      {"name": "ADR Médio", "value": f"{t['adr']:.1f}", "inline": True},
+                      {"name": "Forma Recente", "value": f"{form['wins']}V - {form['losses']}D ({form['streak_label']})", "inline": False},
+                  ],
+                  "footer": {"text": "cs2-discordial.pages.dev"}
+              }]
+          }
+          r = requests.post(os.environ["DISCORD_WEBHOOK_URL"], json=payload, timeout=15)
+          r.raise_for_status()
+          print("Discord notificado:", r.status_code)
+          PY
+          else
+            echo "Secret DISCORD_WEBHOOK_URL não configurado. Pulando notificação."
+          fi
