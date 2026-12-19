@@ -37,14 +37,28 @@ jobs:
           fi
 
       - name: Sincronizar Jogos Recentes
+        id: sync
         env:
           LEETIFY_API_KEY: ${{ secrets.LEETIFY_API_KEY }}
         run: |
+          count_matches() {
+            python -c "import os, sqlite3; print(sqlite3.connect('gc_stats.db').execute('SELECT COUNT(*) FROM matches').fetchone()[0] if os.path.exists('gc_stats.db') else 0)"
+          }
+          BEFORE=$(count_matches)
           if [ -f config.json ]; then
             python sync_now.py
           else
             echo "config.json ausente; pulando sync_now.py e seguindo com o banco atual."
           fi
+          AFTER=$(count_matches)
+          NEW_ROWS=$((AFTER - BEFORE))
+          echo "Partidas no banco: antes=${BEFORE}, depois=${AFTER}, novas=${NEW_ROWS}"
+          if [ "$NEW_ROWS" -gt 0 ]; then
+            echo "has_new_matches=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_new_matches=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "new_rows=${NEW_ROWS}" >> "$GITHUB_OUTPUT"
 
       - name: Commit e Push do Banco Atualizado
         run: |
@@ -84,6 +98,7 @@ jobs:
           fi
 
       - name: Notificar Discord
+        if: ${{ steps.sync.outputs.has_new_matches == 'true' || github.event_name == 'workflow_dispatch' }}
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |

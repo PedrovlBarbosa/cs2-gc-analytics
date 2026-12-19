@@ -204,6 +204,10 @@ class GamersClubCollector:
             try:
                 resp = self.session.get(url, timeout=15)
                 if resp.status_code != 200:
+                    if resp.status_code in (401, 403):
+                        print(f"  [!] Aviso GC HTTP {resp.status_code} para jogador {pid} ({month}) — cookies expirados ou IP bloqueado pela Cloudflare.")
+                    else:
+                        print(f"  [!] Aviso GC HTTP {resp.status_code} para jogador {pid} ({month}).")
                     break
                 data = resp.json()
                 page_matches = data.get("monthMatches", [])
@@ -250,6 +254,10 @@ class GamersClubCollector:
             try:
                 resp = self.session.get(url, timeout=15)
                 if resp.status_code != 200:
+                    if resp.status_code in (401, 403):
+                        print(f"  [!] Aviso GC HTTP {resp.status_code} para jogador {pid} ({month}) — cookies expirados ou IP bloqueado pela Cloudflare.")
+                    else:
+                        print(f"  [!] Aviso GC HTTP {resp.status_code} para jogador {pid} ({month}).")
                     break
                 data = resp.json()
                 page_matches = data.get("monthMatches", [])
