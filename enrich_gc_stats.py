@@ -40,8 +40,13 @@ def enrich_gc_matches(
               m.match_id NOT IN (SELECT DISTINCT match_id FROM gc_match_scoreboard)
               OR m.match_id NOT IN (SELECT DISTINCT match_id FROM gc_match_insights)
               OR m.match_id IN (
+                  SELECT DISTINCT match_id FROM gc_match_insights
+                  WHERE rounds_json IS NULL OR rounds_json = '' OR rounds_json = '[]'
+              )
+              OR m.match_id IN (
                   SELECT DISTINCT match_id FROM gc_match_scoreboard
-                  WHERE profile_opening = 0 AND hit_chest = 0 AND solo_isolated_t = 0
+                  WHERE (profile_opening = 0 AND hit_chest = 0 AND solo_isolated_t = 0)
+                     OR avatar_url LIKE 'https://static.gamersclub.com.br/https://%'
               )
           )
         ORDER BY m.month DESC, CAST(m.match_id AS INTEGER) DESC

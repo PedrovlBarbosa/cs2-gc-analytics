@@ -134,14 +134,16 @@ def render_tab_gc_advanced(month_filter: Optional[str], period_label: str) -> No
             )
     with r2_c3:
         if best_swing is not None:
-            s_val = best_swing.get("avg_round_swing", 0.0)
+            s_val = float(best_swing.get("avg_round_swing", 0.0) or 0.0) * 100.0
+            s_tot = float(best_swing.get("total_round_swing", 0.0) or 0.0) * 100.0
             s_sign = "+" if s_val > 0 else ""
+            t_sign = "+" if s_tot > 0 else ""
             st.markdown(
                 render_leader_card(
                     "📈 Maior Round Swing",
                     best_swing["nick"],
-                    f"{s_sign}{s_val:.4f}",
-                    f"Impacto nos rounds (Total: {s_sign}{best_swing.get('total_round_swing', 0.0):.3f})",
+                    f"{s_sign}{s_val:.1f}%",
+                    f"Impacto médio/round (Acumulado: {t_sign}{s_tot:.1f}%)",
                     accent="violet",
                 ),
                 unsafe_allow_html=True,
@@ -149,16 +151,84 @@ def render_tab_gc_advanced(month_filter: Optional[str], period_label: str) -> No
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    sub_ent, sub_trd, sub_clt, sub_solo, sub_utl, sub_aim, sub_prof, sub_swg = st.tabs([
-        "🚪 Entries",
-        "🔄 Trades",
-        "🏆 Clutch",
-        "🥷 Solo / Lurk",
-        "💣 Utilitárias",
-        "🎯 Mira & Hitbox",
-        "🕸️ Perfil 7 Pilares",
-        "📈 Round Swing",
+    sub_geral, sub_ent, sub_trd, sub_clt, sub_solo, sub_utl, sub_aim = st.tabs([
+        "📊 GERAL",
+        "🚪 OPENING",
+        "🔄 TRADING",
+        "🏆 CLOSING",
+        "🥷 LURKING",
+        "💣 UTILITY",
+        "🎯 FRAGGING & SNIPING",
     ])
+
+    with sub_geral:
+        st.markdown("#### 📊 Scoreboard Consolidado da Gamers Club (GERAL)")
+        g_cols = [
+            "nick", "top_archetype_key", "analyzed_matches", "avg_gc_rating", "avg_round_swing",
+            "total_kills", "total_assists", "total_deaths", "avg_adr", "avg_kdr", "avg_kast", "avg_rating_points",
+        ]
+        g_df = gc_squad_df[[c for c in g_cols if c in gc_squad_df.columns]].sort_values(by="avg_gc_rating", ascending=False).copy()
+        if "top_archetype_key" in g_df.columns:
+            g_df["top_archetype_key"] = g_df["top_archetype_key"].apply(format_gc_archetype)
+        if "avg_round_swing" in g_df.columns:
+            g_df["avg_round_swing"] = g_df["avg_round_swing"].apply(lambda v: f"{'+' if float(v or 0) > 0 else ''}{float(v or 0) * 100.0:.1f}%")
+        if "avg_kast" in g_df.columns:
+            g_df["avg_kast"] = g_df["avg_kast"].apply(lambda v: f"{float(v or 0):.1f}%" if pd.notnull(v) else "-")
+        st.dataframe(g_df.rename(columns={
+            "nick": "Jogador", "top_archetype_key": "Arquétipo", "analyzed_matches": "Jogos",
+            "avg_gc_rating": "GC Rating", "avg_round_swing": "SWING",
+            "total_kills": "K", "total_assists": "A", "total_deaths": "D",
+            "avg_adr": "ADR", "avg_kdr": "KDR", "avg_kast": "KAST", "avg_rating_points": "RP Méd.",
+        }).reset_index(drop=True), use_container_width=True)
+
+        col_swg_gra, col_rad = st.columns([1.0, 1.0])
+        with col_swg_gra:
+            chart_df = gc_squad_df.sort_values(by="avg_round_swing", ascending=False).copy()
+            chart_df["swing_pct"] = chart_df["avg_round_swing"].fillna(0) * 100.0
+            chart_df["color_swing"] = chart_df["swing_pct"].apply(lambda v: "#10b981" if v >= 0 else "#ef4444")
+            fig_swg = px.bar(
+                chart_df, x="nick", y="swing_pct",
+                title="Round Swing Médio por Jogador (%)",
+                color="color_swing", color_discrete_map="identity",
+                labels={"swing_pct": "Round Swing (%)", "nick": "Jogador"},
+            )
+            style_plotly_figure(fig_swg, margin=dict(l=20, r=20, t=35, b=20), showlegend=False)
+            st.plotly_chart(fig_swg, use_container_width=True)
+        with col_rad:
+            prof_cols = [
+                "avg_profile_opening", "avg_profile_trading", "avg_profile_closing",
+                "avg_profile_sniping", "avg_profile_utility", "avg_profile_fragging", "avg_profile_solo",
+            ]
+            if all(c in gc_squad_df.columns for c in prof_cols) and (gc_squad_df["avg_profile_opening"].fillna(0) != 0).any():
+                sel_prof = st.multiselect(
+                    "Jogadores no Radar 7 Pilares GC:",
+                    options=gc_squad_df["nick"].tolist(),
+                    default=gc_squad_df["nick"].tolist()[:3],
+                    key="gc_7pillar_multiselect",
+                )
+                if sel_prof:
+                    labels_7 = ["Opening", "Trading", "Closing", "Sniping", "Utility", "Fragging", "Solo"]
+                    rad_fig = go.Figure()
+                    for pnick in sel_prof:
+                        pr = gc_squad_df[gc_squad_df["nick"] == pnick].iloc[0]
+                        vals = [float(pr.get(c, 0.0) or 0.0) for c in prof_cols]
+                        rad_fig.add_trace(go.Scatterpolar(r=vals + [vals[0]], theta=labels_7 + [labels_7[0]], fill="toself", name=pnick))
+                    style_plotly_figure(
+                        rad_fig,
+                        height=330,
+                        polar=dict(radialaxis=dict(visible=True, range=[0, 1.8], color="#a1a1aa"), bgcolor="#18181b"),
+                        margin=dict(l=35, r=35, t=25, b=25),
+                    )
+                    st.plotly_chart(rad_fig, use_container_width=True)
+
+        with st.expander("ℹ️ Como funciona o GC Rating & Round Swing?"):
+            st.markdown(
+                "**Fórmula empírica calibrada em 1.394 registros do squad (`R² = 0.964`, erro médio `±0.036`):**\n\n"
+                "`GC Rating ≈ 0.538 + 2.354 × Swing + 0.499 × KPR + 0.0018 × ADR`\n\n"
+                "- **Round Swing (~43,5%):** variação média da probabilidade de vitória do time (`winProbABefore → winProbAAfter`) nos eventos em que você participou.\n"
+                "- **KPR & Multi-Kills (~40,6%):** abates por round ponderados pelo contexto.\n"
+                "- **ADR (~12,7%) & Economia (~3,2%):** dano médio por round (cap 100/inimigo) + ajuste econômico (`ratingNormalization`)."
+            )
 
     with sub_ent:
         st.markdown("#### 🚪 Duelos de Abertura de Round (Entries)")
@@ -348,77 +418,3 @@ def render_tab_gc_advanced(month_filter: Optional[str], period_label: str) -> No
                 })
             if hb_rows:
                 st.dataframe(pd.DataFrame(hb_rows), use_container_width=True)
-
-    with sub_prof:
-        st.markdown("#### 🕸️ Perfil Oficial da Gamers Club (7 Pilares & Arquétipos)")
-        prof_cols = [
-            "avg_profile_opening", "avg_profile_trading", "avg_profile_closing",
-            "avg_profile_sniping", "avg_profile_utility", "avg_profile_fragging", "avg_profile_solo",
-        ]
-        if not all(c in gc_squad_df.columns for c in prof_cols) or (gc_squad_df["avg_profile_opening"].fillna(0) == 0).all():
-            st.info("Rode `python enrich_gc_stats.py --refresh-incomplete` para preencher o Perfil de 7 Pilares e Arquétipos oficiais da GC.")
-        else:
-            sel_prof = st.multiselect(
-                "Jogadores no Radar Oficial GC:",
-                options=gc_squad_df["nick"].tolist(),
-                default=gc_squad_df["nick"].tolist()[:3],
-                key="gc_7pillar_multiselect",
-            )
-            col_p_rad, col_p_tbl = st.columns([1.05, 0.95])
-            labels_7 = ["Opening", "Trading", "Closing", "Sniping", "Utility", "Fragging", "Solo"]
-            with col_p_rad:
-                if sel_prof:
-                    rad_fig = go.Figure()
-                    for pnick in sel_prof:
-                        pr = gc_squad_df[gc_squad_df["nick"] == pnick].iloc[0]
-                        vals = [float(pr.get(c, 0.0) or 0.0) for c in prof_cols]
-                        rad_fig.add_trace(go.Scatterpolar(
-                            r=vals + [vals[0]],
-                            theta=labels_7 + [labels_7[0]],
-                            fill="toself",
-                            name=pnick,
-                        ))
-                    style_plotly_figure(
-                        rad_fig,
-                        height=420,
-                        polar=dict(radialaxis=dict(visible=True, range=[0, 1.8], color="#a1a1aa"), bgcolor="#18181b"),
-                        margin=dict(l=40, r=40, t=30, b=30),
-                    )
-                    st.plotly_chart(rad_fig, use_container_width=True)
-            with col_p_tbl:
-                p_view = gc_squad_df[["nick", "top_archetype_key", *prof_cols]].copy()
-                p_view["top_archetype_key"] = p_view["top_archetype_key"].apply(format_gc_archetype)
-                st.dataframe(p_view.rename(columns={
-                    "nick": "Jogador",
-                    "top_archetype_key": "Arquétipo Principal",
-                    "avg_profile_opening": "Opening",
-                    "avg_profile_trading": "Trading",
-                    "avg_profile_closing": "Closing",
-                    "avg_profile_sniping": "Sniping",
-                    "avg_profile_utility": "Utility",
-                    "avg_profile_fragging": "Fragging",
-                    "avg_profile_solo": "Solo",
-                }).reset_index(drop=True), use_container_width=True)
-
-    with sub_swg:
-        st.markdown("#### 📈 Round Swing Oficial da Gamers Club (Impacto nos Rounds)")
-        st.caption("O **Round Swing** mede a probabilidade extra de vitória que as ações do jogador trouxeram para o time a cada round.")
-        col_swg_tbl, col_swg_gra = st.columns([1.1, 0.9])
-        with col_swg_tbl:
-            sw_df = gc_squad_df[["nick", "analyzed_matches", "avg_gc_rating", "avg_round_swing", "total_round_swing"]].copy()
-            sw_df = sw_df.sort_values(by="avg_round_swing", ascending=False)
-            sw_df.columns = ["Jogador", "Partidas", "GC Rating", "Swing Médio / Jogo", "Swing Acumulado"]
-            sw_df["Swing Médio / Jogo"] = sw_df["Swing Médio / Jogo"].apply(lambda v: f"{'+' if v > 0 else ''}{v:.4f}")
-            sw_df["Swing Acumulado"] = sw_df["Swing Acumulado"].apply(lambda v: f"{'+' if v > 0 else ''}{v:.3f}")
-            st.dataframe(sw_df, use_container_width=True)
-        with col_swg_gra:
-            chart_df = gc_squad_df.sort_values(by="avg_round_swing", ascending=False).copy()
-            chart_df["color_swing"] = chart_df["avg_round_swing"].apply(lambda v: "#10b981" if v >= 0 else "#ef4444")
-            fig_swg = px.bar(
-                chart_df, x="nick", y="avg_round_swing",
-                title="Média de Round Swing por Jogador",
-                color="color_swing", color_discrete_map="identity",
-                labels={"avg_round_swing": "Round Swing Médio", "nick": "Jogador"},
-            )
-            style_plotly_figure(fig_swg, margin=dict(l=20, r=20, t=35, b=20), showlegend=False)
-            st.plotly_chart(fig_swg, use_container_width=True)

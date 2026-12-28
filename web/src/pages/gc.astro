@@ -15,33 +15,14 @@ const topEntry = topBy(rows, 'entry_success_rate');
 const topClutch = topBy(rows, 'clutch_win_rate');
 const topUtil = topBy(rows, 'avg_util_damage');
 const topSolo = topBy(rows, 'total_solo_kills');
-const topConv = topBy(rows, 'opening_conversion_rate');
-
-const gcSorted = [...rows].sort((a, b) => Number(b.avg_gc_rating || 0) - Number(a.avg_gc_rating || 0));
-const soloSorted = [...rows].sort((a, b) => Number(b.avg_solo_isolated_t || 0) - Number(a.avg_solo_isolated_t || 0));
-const entrySorted = [...rows].sort((a, b) => Number(b.entry_success_rate || 0) - Number(a.entry_success_rate || 0));
-const maxGc = Math.max(1.5, ...gcSorted.map((p) => Number(p.avg_gc_rating || 0)));
-
-const ARCH_LABELS: Record<string, string> = {
-  mvp: 'MVP',
-  fearless: 'Destemido',
-  pistol_king: 'Rei do Pistol',
-  clutch_king: 'Rei do Clutch',
-  entry_king: 'Entry',
-  support: 'Suporte',
-  sniper: 'Sniper',
-  lurker: 'Lurker',
-  trader: 'Trader',
-  wall: 'Muralha',
-  carry: 'Carry',
-  fragger: 'Fragger',
-  survivor: 'Sobrevivente',
-  flash_master: 'Flash',
-};
-const fmtArch = (k: string) => (k ? (ARCH_LABELS[k] ?? k.replaceAll('_', ' ')) : '-');
+const topSwing = topBy(rows, 'avg_round_swing');
 
 const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
 const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
+const fmtSwing = (n: number) => {
+  const pct = Number(n || 0) * 100;
+  return `${pct > 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')}%`;
+};
 ---
 
 <Layout title="Estatísticas Avançadas GC — CS2 Discordial">
@@ -50,8 +31,8 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
     <header class="hero-shell">
       <div>
         <div class="hero-kicker">CS2 Discordial • Aba 3</div>
-        <h1 class="hero-title">Novas Estatísticas GC</h1>
-        <p class="hero-subtitle">Entries CT/TR, Trades, Clutches, Solo/Lurk, Perfil 7 Pilares, Arquétipos, Utilitárias e Round Swing.</p>
+        <h1 class="hero-title">Estatísticas Avançadas Gamers Club</h1>
+        <p class="hero-subtitle">Cabeçalho oficial de 7 abas (GERAL → FRAGGING &amp; SNIPING) consolidado para o squad.</p>
       </div>
       <div class="hero-actions">
         <span class="pill pill-orange" id="gc-pill-period">Todo o Histórico Consolidado</span>
@@ -76,188 +57,127 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
         <div class="metric-value" id="gc-hl-rating-nick">{topGc?.nick ?? '-'}</div>
         <div class="metric-sub tabular" id="gc-hl-rating-sub">{topGc ? `${fmtDec(topGc.avg_gc_rating, 2)} Rating` : '-'}</div>
       </article>
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top"><span class="metric-label">Maior Round Swing</span><span class="metric-badge">SWING</span></div>
+        <div class="metric-value" id="gc-hl-swing-nick">{topSwing?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-swing-sub">{topSwing ? fmtSwing(topSwing.avg_round_swing) : '-'}</div>
+      </article>
       <article class="metric-card" data-accent="violet">
         <div class="metric-top"><span class="metric-label">Melhor Entry%</span><span class="metric-badge">OPENING</span></div>
         <div class="metric-value" id="gc-hl-entry-nick">{topEntry?.nick ?? '-'}</div>
         <div class="metric-sub tabular" id="gc-hl-entry-sub">{topEntry ? `${fmtDec(topEntry.entry_success_rate, 1)}%` : '-'}</div>
       </article>
       <article class="metric-card" data-accent="emerald">
-        <div class="metric-top"><span class="metric-label">Melhor Clutch%</span><span class="metric-badge">1vX</span></div>
+        <div class="metric-top"><span class="metric-label">Melhor Clutch%</span><span class="metric-badge">CLOSING</span></div>
         <div class="metric-value" id="gc-hl-clutch-nick">{topClutch?.nick ?? '-'}</div>
         <div class="metric-sub tabular" id="gc-hl-clutch-sub">{topClutch ? `${fmtDec(topClutch.clutch_win_rate, 1)}%` : '-'}</div>
       </article>
       <article class="metric-card" data-accent="sky">
-        <div class="metric-top"><span class="metric-label">Mais Dano Utilitária</span><span class="metric-badge">UTIL</span></div>
+        <div class="metric-top"><span class="metric-label">Mais Dano Utilitária</span><span class="metric-badge">UTILITY</span></div>
         <div class="metric-value" id="gc-hl-util-nick">{topUtil?.nick ?? '-'}</div>
         <div class="metric-sub tabular" id="gc-hl-util-sub">{topUtil ? `${fmtDec(topUtil.avg_util_damage, 1)} dmg/j` : '-'}</div>
       </article>
       <article class="metric-card" data-accent="orange">
-        <div class="metric-top"><span class="metric-label">Rei do Solo/Lurk</span><span class="metric-badge">SOLO</span></div>
+        <div class="metric-top"><span class="metric-label">Rei do Solo/Lurk</span><span class="metric-badge">LURKING</span></div>
         <div class="metric-value" id="gc-hl-solo-nick">{topSolo?.nick ?? '-'}</div>
         <div class="metric-sub tabular" id="gc-hl-solo-sub">{topSolo ? `${fmtInt(topSolo.total_solo_kills)} solo kills` : '-'}</div>
       </article>
-      <article class="metric-card" data-accent="violet">
-        <div class="metric-top"><span class="metric-label">Conv. Pós-Entry</span><span class="metric-badge">IMPACT</span></div>
-        <div class="metric-value" id="gc-hl-conv-nick">{topConv?.nick ?? '-'}</div>
-        <div class="metric-sub tabular" id="gc-hl-conv-sub">{topConv ? `${fmtDec(topConv.opening_conversion_rate, 1)}%` : '-'}</div>
-      </article>
+    </section>
+
+    <section class="gc-tabs-bar" id="gc-tabs-bar" role="tablist" aria-label="Categorias Estatísticas GC">
+      <button type="button" class="gc-tab-btn is-active" role="tab" aria-selected="true" data-tab="geral">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+        <span>GERAL</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="opening">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" /></svg>
+        <span>OPENING</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="trading">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
+        <span>TRADING</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="closing">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M18 2H6v7a6 6 0 0 0 12 0V2z" /></svg>
+        <span>CLOSING</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="lurking">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0zM20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0z" /></svg>
+        <span>LURKING</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="utility">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2c2 0 4 1.5 4 4v12a4 4 0 0 1-8 0V6c0-2.5 2-4 4-4zM8 10h8" /></svg>
+        <span>UTILITY</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="fragging">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z" /></svg>
+        <span>FRAGGING &amp; SNIPING</span>
+      </button>
     </section>
 
     <section class="two-col">
       <article class="surface-card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">GC Rating Médio</h2>
-            <p class="card-subtitle">Índice oficial de impacto da Gamers Club</p>
+            <h2 class="card-title" id="gc-bar1-title">GC Rating Médio</h2>
+            <p class="card-subtitle" id="gc-bar1-sub">Índice oficial de impacto da Gamers Club</p>
           </div>
         </div>
-        <div class="hbar-list" id="gc-bars-rating">
-          {gcSorted.map((p) => (
-            <div class="hbar-row">
-              <span class="hbar-name">{p.nick}</span>
-              <div class="progress-track">
-                <div class="progress-fill" style={`width:${(Number(p.avg_gc_rating || 0) / maxGc * 100).toFixed(1)}%;background:#f97316;`}></div>
-              </div>
-              <span class="hbar-val tabular">{fmtDec(p.avg_gc_rating, 2)}</span>
-            </div>
-          ))}
-        </div>
+        <div class="hbar-list" id="gc-bars-1"></div>
       </article>
 
       <article class="surface-card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Taxa de Sucesso em Entry (%)</h2>
-            <p class="card-subtitle">Aproveitamento em duelos de abertura</p>
+            <h2 class="card-title" id="gc-bar2-title">Round Swing Médio (%)</h2>
+            <p class="card-subtitle" id="gc-bar2-sub">Variação média de probabilidade de vitória por round</p>
           </div>
         </div>
-        <div class="hbar-list" id="gc-bars-entry">
-          {entrySorted.map((p) => (
-            <div class="hbar-row">
-              <span class="hbar-name">{p.nick}</span>
-              <div class="progress-track">
-                <div class="progress-fill" style={`width:${Math.min(100, Number(p.entry_success_rate || 0))}%;background:#a855f7;`}></div>
-              </div>
-              <span class="hbar-val tabular">{fmtDec(p.entry_success_rate, 1)}%</span>
-            </div>
-          ))}
-        </div>
+        <div class="hbar-list" id="gc-bars-2"></div>
       </article>
     </section>
 
-    <section class="surface-card">
-      <div class="card-header">
+    <section class="gc-board-card">
+      <div class="gc-board-header">
         <div>
-          <h2 class="card-title">Isolamento Solo TR (%)</h2>
-          <p class="card-subtitle">Percentual do round jogando isolado no lado atacante</p>
-        </div>
-      </div>
-      <div class="hbar-list" id="gc-bars-solo">
-        {soloSorted.map((p) => (
-          <div class="hbar-row">
-            <span class="hbar-name">{p.nick}</span>
-            <div class="progress-track">
-              <div class="progress-fill" style={`width:${Math.min(100, Number(p.avg_solo_isolated_t || 0))}%;background:#38bdf8;`}></div>
-            </div>
-            <span class="hbar-val tabular">{fmtDec(p.avg_solo_isolated_t, 1)}%</span>
-          </div>
-        ))}
-      </div>
-    </section>
-
-    <section class="surface-card">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">Tabela Completa GC Avançado</h2>
+          <h2 class="card-title" id="gc-table-title">Scoreboard Consolidado — GERAL</h2>
           <p class="card-subtitle">Clique nos cabeçalhos para ordenar</p>
         </div>
         <span class="pill tabular" id="gc-count-pill">{rows.length} jogadores</span>
       </div>
       <div class="table-wrap">
-        <table class="squad-table">
-          <thead>
-            <tr>
-              <th data-sort="nick">Jogador</th>
-              <th data-sort="top_archetype_key">Arquétipo</th>
-              <th class="num" data-sort="analyzed_matches">Jogos</th>
-              <th class="num" data-sort="avg_gc_rating">GC Rating ↓</th>
-              <th class="num" data-sort="avg_round_swing">Swing</th>
-              <th class="num" data-sort="entry_success_rate">Entry%</th>
-              <th class="num" data-sort="opening_conversion_rate">Conv.%</th>
-              <th class="num" data-sort="avg_trade_rate">Trade%</th>
-              <th class="num" data-sort="clutch_win_rate">Clutch%</th>
-              <th class="num" data-sort="avg_solo_isolated_t">Solo TR%</th>
-              <th class="num" data-sort="avg_util_damage">Util Dmg</th>
-              <th class="num" data-sort="avg_allies_flashed_per_match">Aliad. Ceg.</th>
-              <th class="num" data-sort="avg_head_acc">Head Acc%</th>
-              <th class="num" data-sort="total_2k">2K/3K/4K/5K</th>
-            </tr>
-          </thead>
-          <tbody id="gc-tbody">
-            {rows.map((p) => (
-              <tr>
-                <td class="player-name">{p.nick}</td>
-                <td>{fmtArch(p.top_archetype_key)}</td>
-                <td class="num tabular">{fmtInt(p.analyzed_matches)}</td>
-                <td class="num tabular">{fmtDec(p.avg_gc_rating, 2)}</td>
-                <td class="num tabular">{fmtDec(p.avg_round_swing, 2)}%</td>
-                <td class="num tabular">{fmtDec(p.entry_success_rate, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.opening_conversion_rate, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_trade_rate, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.clutch_win_rate, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_solo_isolated_t, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_util_damage, 1)}</td>
-                <td class="num tabular">{fmtDec(p.avg_allies_flashed_per_match, 1)}</td>
-                <td class="num tabular">{fmtDec(p.avg_head_acc, 1)}%</td>
-                <td class="num tabular">{fmtInt(p.total_2k)}/{fmtInt(p.total_3k)}/{fmtInt(p.total_4k)}/{fmtInt(p.total_5k)}</td>
-              </tr>
-            ))}
-          </tbody>
+        <table class="squad-table" id="gc-table">
+          <thead id="gc-thead"></thead>
+          <tbody id="gc-tbody"></tbody>
         </table>
       </div>
     </section>
+
+    <details class="gc-rating-guide">
+      <summary>Como funciona o GC Rating &amp; Round Swing?</summary>
+      <div class="gc-rating-guide-body">
+        <div class="gc-formula-box">
+          GC Rating ≈ 0.538 + 2.354 × Swing + 0.499 × KPR + 0.0018 × ADR &nbsp;&nbsp;(R² = 0.964, erro médio ±0.036 em 1.394 registros do squad)
+        </div>
+        <div>
+          <strong>1. Round Swing (~43,5% do peso)</strong><br />
+          Mede a variação média da probabilidade de vitória do time (<code>winProbABefore → winProbAAfter</code>) em cada evento do round em que o jogador participou (abate, morte, trade, clutch, plant/defuse).
+        </div>
+        <div>
+          <strong>2. KPR &amp; Multi-Kills (~40,6% do peso)</strong><br />
+          Kills por round continuam com grande peso, mas abates em rounds armados e multi-kills impactam muito mais do que abates em eco/save já decididos.
+        </div>
+        <div>
+          <strong>3. ADR &amp; Economia (~12,7% + ~3,2%)</strong><br />
+          Dano médio por round (limitado a 100 por oponente). Os ~3,6% restantes vêm do ajuste econômico por round (<code>ratingNormalization</code>) e sobrevivência/KAST.
+        </div>
+      </div>
+    </details>
   </main>
 
   <script id="gc-adv-data" type="application/json" set:html={JSON.stringify(gcData)}></script>
   <script>
     const DATA = JSON.parse(document.getElementById('gc-adv-data')?.textContent || '{}');
-    const state = { month: 'ALL', sortKey: 'avg_gc_rating', sortDir: 'desc' };
-
-    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
-    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
-    const setText = (id, text) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = text;
-    };
-
-    function renderBars(containerId, rows, key, color, digits, scaleMin, suffix = '') {
-      const box = document.getElementById(containerId);
-      if (!box) return;
-      const sorted = [...rows].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0));
-      const maxVal = Math.max(scaleMin, ...sorted.map((p) => Number(p[key] || 0)));
-      while (box.firstChild) box.removeChild(box.firstChild);
-      for (const p of sorted) {
-        const row = document.createElement('div');
-        row.className = 'hbar-row';
-        const name = document.createElement('span');
-        name.className = 'hbar-name';
-        name.textContent = String(p.nick || '');
-        const track = document.createElement('div');
-        track.className = 'progress-track';
-        const fill = document.createElement('div');
-        fill.className = 'progress-fill';
-        fill.style.width = `${Math.min(100, (Number(p[key] || 0) / maxVal) * 100).toFixed(1)}%`;
-        fill.style.background = color;
-        track.appendChild(fill);
-        const val = document.createElement('span');
-        val.className = 'hbar-val tabular';
-        val.textContent = `${fmtDec(p[key], digits)}${suffix}`;
-        row.appendChild(name);
-        row.appendChild(track);
-        row.appendChild(val);
-        box.appendChild(row);
-      }
-    }
 
     const ARCH_LABELS = {
       mvp: 'MVP',
@@ -276,43 +196,300 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       flash_master: 'Flash',
     };
     const fmtArch = (k) => (k ? (ARCH_LABELS[k] || String(k).replaceAll('_', ' ')) : '-');
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const fmtSwing = (v) => {
+      const pct = Number(v || 0) * 100;
+      return `${pct > 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')}%`;
+    };
 
-    function renderTable(rows) {
+    const TAB_CONFIG = {
+      geral: {
+        title: 'Scoreboard Consolidado — GERAL',
+        defaultSort: 'avg_gc_rating',
+        bar1: { title: 'GC Rating Médio', sub: 'Índice oficial de impacto da Gamers Club', key: 'avg_gc_rating', color: '#34d399', digits: 2, min: 1.5, suffix: '' },
+        bar2: { title: 'Round Swing Médio (%)', sub: 'Impacto médio na probabilidade de vitória/round', key: 'avg_round_swing', color: '#0a74ff', digits: 1, min: 0.08, suffix: '%', scale100: true, signed: true },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'top_archetype_key', label: 'Arquétipo', type: 'arch' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_gc_rating', label: 'GC Rating', type: 'rating' },
+          { key: 'avg_round_swing', label: 'Swing', type: 'swing' },
+          { key: 'total_kills', label: 'K', type: 'int' },
+          { key: 'total_assists', label: 'A', type: 'int' },
+          { key: 'total_deaths', label: 'D', type: 'int' },
+          { key: 'avg_adr', label: 'ADR', type: 'dec1' },
+          { key: 'avg_kdr', label: 'KDR', type: 'dec2' },
+          { key: 'avg_kast', label: 'KAST', type: 'pct1' },
+          { key: 'avg_rating_points', label: 'RP Méd.', type: 'dec1' },
+        ],
+      },
+      opening: {
+        title: 'Duelos de Abertura — OPENING',
+        defaultSort: 'entry_success_rate',
+        bar1: { title: 'Taxa de Sucesso Entry (%)', sub: 'Aproveitamento em duelos de abertura', key: 'entry_success_rate', color: '#a855f7', digits: 1, min: 100, suffix: '%' },
+        bar2: { title: 'Conversão Pós-Entry (%)', sub: '% de rounds vencidos após vencer a abertura', key: 'opening_conversion_rate', color: '#f97316', digits: 1, min: 100, suffix: '%' },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'total_entry_duels', label: 'Duelos', type: 'int' },
+          { key: 'total_entry_won', label: 'Venc.', type: 'int' },
+          { key: 'total_entry_lost', label: 'Perd.', type: 'int' },
+          { key: 'entry_success_rate', label: 'Sucesso%', type: 'pct1' },
+          { key: 'entry_ct_rate', label: 'CT%', type: 'pct1' },
+          { key: 'entry_t_rate', label: 'TR%', type: 'pct1' },
+          { key: 'opening_conversion_rate', label: 'Conv. Pós%', type: 'pct1' },
+          { key: 'avg_entry_per_round', label: 'Abert./R', type: 'dec2' },
+          { key: 'avg_profile_opening', label: 'Nota Opening', type: 'note' },
+        ],
+      },
+      trading: {
+        title: 'Eficiência de Trocas — TRADING',
+        defaultSort: 'avg_trades_per_match',
+        bar1: { title: 'Trades Feitos / Jogo', sub: 'Vinganças de abate de companheiros por partida', key: 'avg_trades_per_match', color: '#38bdf8', digits: 1, min: 5, suffix: '' },
+        bar2: { title: 'Taxa de Mortes Trocadas (%)', sub: '% de mortes em que um aliado vingou', key: 'avg_trade_rate', color: '#10b981', digits: 1, min: 100, suffix: '%' },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'total_trades_made', label: 'Trades', type: 'int' },
+          { key: 'avg_trades_per_match', label: 'Trades/J', type: 'dec1' },
+          { key: 'total_traded_deaths', label: 'Mortes Troc.', type: 'int' },
+          { key: 'avg_trade_rate', label: 'Taxa%', type: 'pct1' },
+          { key: 'avg_trade_time', label: 'Tempo Méd.', type: 'sec' },
+          { key: 'total_untraded_deaths', label: 'Sem Troca', type: 'int' },
+          { key: 'total_trades_ct', label: 'Trades CT', type: 'int' },
+          { key: 'total_trades_t', label: 'Trades TR', type: 'int' },
+          { key: 'avg_profile_trading', label: 'Nota Trading', type: 'note' },
+        ],
+      },
+      closing: {
+        title: 'Clutches & Fechamento — CLOSING',
+        defaultSort: 'clutch_win_rate',
+        bar1: { title: 'Aproveitamento em Clutch (%)', sub: 'Vitórias em situações 1vX', key: 'clutch_win_rate', color: '#10b981', digits: 1, min: 100, suffix: '%' },
+        bar2: { title: 'Clutches Vencidos / Jogo', sub: 'Frequência média de clutches convertidos', key: 'avg_clutches_per_match', color: '#f59e0b', digits: 2, min: 1, suffix: '' },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'total_clutches', label: 'Situações', type: 'int' },
+          { key: 'total_clutches_won', label: 'Vencidos', type: 'int' },
+          { key: 'clutch_win_rate', label: 'Aprov.%', type: 'pct1' },
+          { key: 'avg_clutches_per_match', label: 'Clutches/J', type: 'dec2' },
+          { key: 'total_1v1_won', label: '1v1', type: 'ratio_1v1' },
+          { key: 'total_1vn_won', label: '1vN', type: 'ratio_1vn' },
+          { key: 'avg_profile_closing', label: 'Nota Closing', type: 'note' },
+        ],
+      },
+      lurking: {
+        title: 'Jogo Solo & Isolamento — LURKING',
+        defaultSort: 'total_solo_kills',
+        bar1: { title: 'Isolamento Solo TR (%)', sub: '% do round jogando isolado no lado atacante', key: 'avg_solo_isolated_t', color: '#f97316', digits: 1, min: 100, suffix: '%' },
+        bar2: { title: 'Solo Kills Totais', sub: 'Abates conseguidos atuando isolado do time', key: 'total_solo_kills', color: '#38bdf8', digits: 0, min: 10, suffix: '' },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_solo_isolated_t', label: 'Isolado TR%', type: 'pct1' },
+          { key: 'avg_solo_isolated_ct', label: 'Isolado CT%', type: 'pct1' },
+          { key: 'total_solo_kills', label: 'Solo Kills', type: 'int' },
+          { key: 'avg_solo_kpr', label: 'Solo KPR', type: 'dec3' },
+          { key: 'avg_profile_solo', label: 'Nota Solo', type: 'note' },
+        ],
+      },
+      utility: {
+        title: 'Granadas & Flashes — UTILITY',
+        defaultSort: 'avg_util_damage',
+        bar1: { title: 'Dano de Utilitária / Jogo', sub: 'HE e Molotov/Incendiária', key: 'avg_util_damage', color: '#f97316', digits: 1, min: 200, suffix: ' dmg' },
+        bar2: { title: 'Inimigos Cegados / Jogo', sub: 'Eficiência das flashes ofensivas', key: 'avg_enemies_flashed_per_match', color: '#38bdf8', digits: 1, min: 10, suffix: '' },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_util_damage', label: 'Dano/Jogo', type: 'dec1' },
+          { key: 'total_util_damage', label: 'Dano Total', type: 'int' },
+          { key: 'total_flash_assists', label: 'Flash Ast.', type: 'int' },
+          { key: 'avg_enemies_flashed_per_match', label: 'Inim. Ceg./J', type: 'dec1' },
+          { key: 'avg_allies_flashed_per_match', label: 'Aliad. Ceg./J', type: 'dec1' },
+          { key: 'total_flashes_thrown', label: 'Flashes', type: 'int' },
+          { key: 'total_smokes_thrown', label: 'Smokes', type: 'int' },
+          { key: 'avg_damage_per_grenade', label: 'Dano/Gran.', type: 'dec1' },
+          { key: 'avg_profile_utility', label: 'Nota Utility', type: 'note' },
+        ],
+      },
+      fragging: {
+        title: 'Mira, Multi-Kills & Hitbox — FRAGGING & SNIPING',
+        defaultSort: 'avg_profile_fragging',
+        bar1: { title: 'Precisão Geral (%)', sub: 'Acertos sobre tiros disparados', key: 'avg_accuracy', color: '#38bdf8', digits: 1, min: 40, suffix: '%' },
+        bar2: { title: 'Head Accuracy (%)', sub: 'Disparos acertados na cabeça', key: 'avg_head_acc', color: '#ec4899', digits: 1, min: 30, suffix: '%' },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'top_weapon', label: 'Arma', type: 'text' },
+          { key: 'avg_accuracy', label: 'Precisão%', type: 'pct1' },
+          { key: 'avg_hs_rate', label: 'HS%', type: 'pct1' },
+          { key: 'avg_head_acc', label: 'Head Acc%', type: 'pct1' },
+          { key: 'avg_kpr', label: 'KPR', type: 'dec2' },
+          { key: 'avg_survival_rate', label: 'Sobrev.%', type: 'pct1' },
+          { key: 'total_2k', label: '2K/3K/4K/5K', type: 'multi' },
+          { key: 'total_hit_head', label: 'Hitbox (C/P/A)', type: 'hitbox' },
+          { key: 'avg_profile_fragging', label: 'Fragging', type: 'note' },
+          { key: 'avg_profile_sniping', label: 'Sniping', type: 'note' },
+        ],
+      },
+    };
+
+    const state = { month: 'ALL', tab: 'geral', sortKey: 'avg_gc_rating', sortDir: 'desc' };
+
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    function renderBars(containerId, rows, cfg) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const sorted = [...rows].sort((a, b) => Number(b[cfg.key] || 0) - Number(a[cfg.key] || 0));
+      const maxVal = Math.max(cfg.min, ...sorted.map((p) => Math.abs(Number(p[cfg.key] || 0))));
+      while (box.firstChild) box.removeChild(box.firstChild);
+      for (const p of sorted) {
+        const raw = Number(p[cfg.key] || 0);
+        const row = document.createElement('div');
+        row.className = 'hbar-row';
+        const name = document.createElement('span');
+        name.className = 'hbar-name';
+        name.textContent = String(p.nick || '');
+        const track = document.createElement('div');
+        track.className = 'progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'progress-fill';
+        fill.style.width = `${Math.min(100, (Math.abs(raw) / maxVal) * 100).toFixed(1)}%`;
+        fill.style.background = cfg.signed ? (raw >= 0 ? '#34d399' : '#f87171') : cfg.color;
+        track.appendChild(fill);
+        const val = document.createElement('span');
+        val.className = 'hbar-val tabular';
+        if (cfg.scale100) {
+          val.textContent = fmtSwing(raw);
+        } else {
+          val.textContent = `${fmtDec(raw, cfg.digits)}${cfg.suffix}`;
+        }
+        row.appendChild(name);
+        row.appendChild(track);
+        row.appendChild(val);
+        box.appendChild(row);
+      }
+    }
+
+    function buildCell(p, col) {
+      const td = document.createElement('td');
+      if (col.type === 'nick') {
+        td.className = 'player-name';
+        td.textContent = String(p.nick || '');
+        return td;
+      }
+      if (col.type === 'arch') {
+        td.textContent = fmtArch(p.top_archetype_key);
+        return td;
+      }
+      if (col.type === 'text') {
+        td.className = 'num';
+        td.textContent = String(p[col.key] || '-');
+        return td;
+      }
+      if (col.type === 'rating') {
+        td.className = 'num';
+        const val = Number(p.avg_gc_rating || 0);
+        const cls = val >= 1.1 ? 'is-high' : val > 0 && val < 0.9 ? 'is-low' : 'is-mid';
+        const wrap = document.createElement('div');
+        wrap.className = 'gc-rating-wrap';
+        const sp = document.createElement('span');
+        sp.className = `gc-rating-val ${cls}`;
+        sp.textContent = val > 0 ? val.toFixed(2) : '-';
+        const bar = document.createElement('div');
+        bar.className = 'gc-rating-bar';
+        const fill = document.createElement('div');
+        fill.className = 'gc-rating-bar-fill';
+        fill.style.width = `${Math.min(100, (val / 1.8) * 100).toFixed(1)}%`;
+        fill.style.background = cls === 'is-high' ? '#34d399' : cls === 'is-low' ? '#f87171' : '#94a3b8';
+        bar.appendChild(fill);
+        wrap.appendChild(sp);
+        wrap.appendChild(bar);
+        td.appendChild(wrap);
+        return td;
+      }
+      if (col.type === 'swing') {
+        td.className = 'num';
+        const raw = Number(p.avg_round_swing || 0);
+        const pill = document.createElement('span');
+        pill.className = `gc-swing-pill ${raw > 0.0005 ? 'is-pos' : raw < -0.0005 ? 'is-neg' : 'is-flat'}`;
+        pill.textContent = fmtSwing(raw);
+        td.appendChild(pill);
+        return td;
+      }
+      if (col.type === 'note') {
+        const val = Number(p[col.key] || 0);
+        const cls = val >= 1.1 ? 'gc-note-high' : val > 0 && val < 0.85 ? 'gc-note-low' : 'gc-note-mid';
+        td.className = `num gc-note-cell ${cls}`;
+        td.textContent = val > 0 ? val.toFixed(2) : '-';
+        return td;
+      }
+      td.className = 'num tabular';
+      if (col.type === 'int') td.textContent = fmtInt(p[col.key]);
+      else if (col.type === 'dec1') td.textContent = fmtDec(p[col.key], 1);
+      else if (col.type === 'dec2') td.textContent = fmtDec(p[col.key], 2);
+      else if (col.type === 'dec3') td.textContent = fmtDec(p[col.key], 3);
+      else if (col.type === 'pct1') td.textContent = `${fmtDec(p[col.key], 1)}%`;
+      else if (col.type === 'sec') td.textContent = `${fmtDec(p[col.key], 1)}s`;
+      else if (col.type === 'ratio_1v1') td.textContent = `${fmtInt(p.total_1v1_won)}/${fmtInt(p.total_1v1_played)}`;
+      else if (col.type === 'ratio_1vn') td.textContent = `${fmtInt(p.total_1vn_won)}/${fmtInt(p.total_1vn_played)}`;
+      else if (col.type === 'multi') td.textContent = `${fmtInt(p.total_2k)}/${fmtInt(p.total_3k)}/${fmtInt(p.total_4k)}/${fmtInt(p.total_5k)}`;
+      else if (col.type === 'hitbox') {
+        const tot = Number(p.total_hit_head || 0) + Number(p.total_hit_chest || 0) + Number(p.total_hit_stomach || 0) + Number(p.total_hit_arms || 0) + Number(p.total_hit_legs || 0);
+        if (tot > 0) {
+          const h = ((Number(p.total_hit_head || 0) / tot) * 100).toFixed(0);
+          const c = ((Number(p.total_hit_chest || 0) / tot) * 100).toFixed(0);
+          const a = ((Number(p.total_hit_stomach || 0) / tot) * 100).toFixed(0);
+          td.textContent = `${h}%/${c}%/${a}%`;
+        } else {
+          td.textContent = '-';
+        }
+      }
+      return td;
+    }
+
+    function renderTable(rows, tabCfg) {
+      const thead = document.getElementById('gc-thead');
       const tbody = document.getElementById('gc-tbody');
-      if (!tbody) return;
+      if (!thead || !tbody) return;
+
+      while (thead.firstChild) thead.removeChild(thead.firstChild);
+      const hr = document.createElement('tr');
+      for (const col of tabCfg.columns) {
+        const th = document.createElement('th');
+        if (col.type !== 'nick' && col.type !== 'arch') th.className = 'num';
+        const arrow = state.sortKey === col.key ? (state.sortDir === 'desc' ? ' ↓' : ' ↑') : '';
+        th.textContent = `${col.label}${arrow}`;
+        th.style.cursor = 'pointer';
+        th.addEventListener('click', () => {
+          if (state.sortKey === col.key) state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+          else {
+            state.sortKey = col.key;
+            state.sortDir = col.type === 'nick' ? 'asc' : 'desc';
+          }
+          renderTable((DATA.slices && DATA.slices[state.month]) || [], tabCfg);
+        });
+        hr.appendChild(th);
+      }
+      thead.appendChild(hr);
+
       const sorted = [...rows].sort((a, b) => {
-        if (state.sortKey === 'nick' || state.sortKey === 'top_archetype_key') {
+        if (['nick', 'top_archetype_key', 'top_weapon'].includes(state.sortKey)) {
           const cmp = String(a[state.sortKey] || '').localeCompare(String(b[state.sortKey] || ''), 'pt-BR');
           return state.sortDir === 'asc' ? cmp : -cmp;
         }
         const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
         return state.sortDir === 'asc' ? diff : -diff;
       });
+
       while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
       for (const p of sorted) {
         const tr = document.createElement('tr');
-        const cells = [
-          { text: String(p.nick || ''), cls: 'player-name' },
-          { text: fmtArch(p.top_archetype_key), cls: '' },
-          { text: fmtInt(p.analyzed_matches), cls: 'num tabular' },
-          { text: fmtDec(p.avg_gc_rating, 2), cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_round_swing, 2)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.entry_success_rate, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.opening_conversion_rate, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_trade_rate, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.clutch_win_rate, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_solo_isolated_t, 1)}%`, cls: 'num tabular' },
-          { text: fmtDec(p.avg_util_damage, 1), cls: 'num tabular' },
-          { text: fmtDec(p.avg_allies_flashed_per_match, 1), cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_head_acc, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtInt(p.total_2k)}/${fmtInt(p.total_3k)}/${fmtInt(p.total_4k)}/${fmtInt(p.total_5k)}`, cls: 'num tabular' },
-        ];
-        for (const c of cells) {
-          const td = document.createElement('td');
-          td.className = c.cls;
-          td.textContent = c.text;
-          tr.appendChild(td);
-        }
+        for (const col of tabCfg.columns) tr.appendChild(buildCell(p, col));
         tbody.appendChild(tr);
       }
       setText('gc-count-pill', `${sorted.length} jogadores`);
@@ -322,16 +499,18 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       const t0 = performance.now();
       const rows = (DATA.slices && DATA.slices[state.month]) || [];
       setText('gc-pill-period', state.month === 'ALL' ? 'Todo o Histórico Consolidado' : `Mês: ${state.month}`);
-      const top = (k) => [...rows].sort((a, b) => Number(b[k] || 0) - Number(a[k] || 0))[0];
 
+      const top = (k) => [...rows].sort((a, b) => Number(b[k] || 0) - Number(a[k] || 0))[0];
       const tGc = top('avg_gc_rating');
+      const tSw = top('avg_round_swing');
       const tEn = top('entry_success_rate');
       const tCl = top('clutch_win_rate');
       const tUt = top('avg_util_damage');
       const tSo = top('total_solo_kills');
-      const tCv = top('opening_conversion_rate');
       setText('gc-hl-rating-nick', tGc ? tGc.nick : '-');
       setText('gc-hl-rating-sub', tGc ? `${fmtDec(tGc.avg_gc_rating, 2)} Rating` : '-');
+      setText('gc-hl-swing-nick', tSw ? tSw.nick : '-');
+      setText('gc-hl-swing-sub', tSw ? fmtSwing(tSw.avg_round_swing) : '-');
       setText('gc-hl-entry-nick', tEn ? tEn.nick : '-');
       setText('gc-hl-entry-sub', tEn ? `${fmtDec(tEn.entry_success_rate, 1)}%` : '-');
       setText('gc-hl-clutch-nick', tCl ? tCl.nick : '-');
@@ -340,28 +519,43 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       setText('gc-hl-util-sub', tUt ? `${fmtDec(tUt.avg_util_damage, 1)} dmg/j` : '-');
       setText('gc-hl-solo-nick', tSo ? tSo.nick : '-');
       setText('gc-hl-solo-sub', tSo ? `${fmtInt(tSo.total_solo_kills)} solo kills` : '-');
-      setText('gc-hl-conv-nick', tCv ? tCv.nick : '-');
-      setText('gc-hl-conv-sub', tCv ? `${fmtDec(tCv.opening_conversion_rate, 1)}%` : '-');
 
-      renderBars('gc-bars-rating', rows, 'avg_gc_rating', '#f97316', 2, 1.5);
-      renderBars('gc-bars-entry', rows, 'entry_success_rate', '#a855f7', 1, 100, '%');
-      renderBars('gc-bars-solo', rows, 'avg_solo_isolated_t', '#38bdf8', 1, 100, '%');
-      renderTable(rows);
+      document.querySelectorAll('#gc-tabs-bar .gc-tab-btn').forEach((btn) => {
+        const isAct = btn.getAttribute('data-tab') === state.tab;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+
+      const tabCfg = TAB_CONFIG[state.tab] || TAB_CONFIG.geral;
+      setText('gc-bar1-title', tabCfg.bar1.title);
+      setText('gc-bar1-sub', tabCfg.bar1.sub);
+      setText('gc-bar2-title', tabCfg.bar2.title);
+      setText('gc-bar2-sub', tabCfg.bar2.sub);
+      setText('gc-table-title', tabCfg.title);
+      renderBars('gc-bars-1', rows, tabCfg.bar1);
+      renderBars('gc-bars-2', rows, tabCfg.bar2);
+      renderTable(rows, tabCfg);
 
       const url = new URL(window.location.href);
       url.searchParams.set('month', state.month);
+      url.searchParams.set('tab', state.tab);
       window.history.replaceState({}, '', url.toString());
       setText('gc-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
     }
 
     const params = new URLSearchParams(window.location.search);
     const reqMonth = params.get('month');
+    const reqTab = params.get('tab');
     if (reqMonth && DATA.slices && DATA.slices[reqMonth]) {
       state.month = reqMonth;
       const sel = document.getElementById('gc-month-select');
       if (sel) sel.value = reqMonth;
-      renderAll();
     }
+    if (reqTab && TAB_CONFIG[reqTab]) {
+      state.tab = reqTab;
+      state.sortKey = TAB_CONFIG[reqTab].defaultSort;
+    }
+    renderAll();
 
     document.getElementById('gc-month-select')?.addEventListener('change', (ev) => {
       const t = ev.target;
@@ -371,17 +565,14 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       }
     });
 
-    document.querySelectorAll('.squad-table th[data-sort]').forEach((th) => {
-      th.addEventListener('click', () => {
-        const key = th.getAttribute('data-sort');
-        if (!key) return;
-        if (state.sortKey === key) {
-          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
-        } else {
-          state.sortKey = key;
-          state.sortDir = key === 'nick' ? 'asc' : 'desc';
-        }
-        renderTable((DATA.slices && DATA.slices[state.month]) || []);
+    document.querySelectorAll('#gc-tabs-bar .gc-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.getAttribute('data-tab');
+        if (!nextTab || !TAB_CONFIG[nextTab] || nextTab === state.tab) return;
+        state.tab = nextTab;
+        state.sortKey = TAB_CONFIG[nextTab].defaultSort;
+        state.sortDir = 'desc';
+        renderAll();
       });
     });
   </script>

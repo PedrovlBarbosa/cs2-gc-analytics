@@ -23,6 +23,7 @@ from database import (
     get_core_players_stats,
     get_core_squad_totals,
     get_gc_advanced_squad_stats,
+    get_gc_squad_scoreboards_map,
     get_leetify_profiles,
     get_matches_by_month,
     get_player_history,
@@ -531,22 +532,58 @@ def export_gc_advanced_data(output_path: str = "web/src/data/gc-advanced.json") 
                         "nick": str(row.get("nick") or ""),
                         "player_id": _safe_int(row.get("player_id")),
                         "analyzed_matches": _safe_int(row.get("analyzed_matches")),
+                        "total_kills": _safe_int(row.get("total_kills")),
+                        "total_assists": _safe_int(row.get("total_assists")),
+                        "total_deaths": _safe_int(row.get("total_deaths")),
+                        "avg_adr": round(_safe_float(row.get("avg_adr")), 1),
+                        "avg_kdr": round(_safe_float(row.get("avg_kdr")), 2),
+                        "avg_kast": round(_safe_float(row.get("avg_kast")), 1),
+                        "avg_rating_points": round(_safe_float(row.get("avg_rating_points")), 1),
+                        "total_rating_points": _safe_int(row.get("total_rating_points")),
                         "avg_gc_rating": round(_safe_float(row.get("avg_gc_rating")), 2),
-                        "avg_round_swing": round(_safe_float(row.get("avg_round_swing")), 2),
+                        "avg_round_swing": round(_safe_float(row.get("avg_round_swing")), 4),
+                        "total_round_swing": round(_safe_float(row.get("total_round_swing")), 3),
+                        "total_entry_duels": _safe_int(row.get("total_entry_duels")),
+                        "total_entry_won": _safe_int(row.get("total_entry_won")),
+                        "total_entry_lost": _safe_int(row.get("total_entry_lost")),
+                        "total_opening_deaths": _safe_int(row.get("total_opening_deaths")),
                         "entry_success_rate": round(_safe_float(row.get("entry_success_rate")), 1),
                         "avg_entry_per_round": round(_safe_float(row.get("avg_entry_per_round")), 2),
+                        "total_trades_made": _safe_int(row.get("total_trades_made")),
+                        "total_traded_deaths": _safe_int(row.get("total_traded_deaths")),
                         "avg_trade_rate": round(_safe_float(row.get("avg_trade_rate")), 1),
                         "avg_trades_per_match": round(_safe_float(row.get("avg_trades_per_match")), 1),
+                        "avg_trade_time": round(_safe_float(row.get("avg_trade_time")), 1),
+                        "total_clutches": _safe_int(row.get("total_clutches")),
+                        "total_clutches_won": _safe_int(row.get("total_clutches_won")),
+                        "total_1v1_won": _safe_int(row.get("total_1v1_won")),
+                        "total_1v1_played": _safe_int(row.get("total_1v1_played")),
+                        "total_1vn_won": _safe_int(row.get("total_1vn_won")),
+                        "total_1vn_played": _safe_int(row.get("total_1vn_played")),
                         "clutch_win_rate": round(_safe_float(row.get("clutch_win_rate")), 1),
                         "avg_clutches_per_match": round(_safe_float(row.get("avg_clutches_per_match")), 2),
+                        "total_util_damage": _safe_int(row.get("total_util_damage")),
                         "avg_util_damage": round(_safe_float(row.get("avg_util_damage")), 1),
+                        "total_flash_assists": _safe_int(row.get("total_flash_assists")),
+                        "avg_flash_assists_per_match": round(_safe_float(row.get("avg_flash_assists_per_match")), 2),
+                        "total_grenades": _safe_int(row.get("total_grenades")),
+                        "avg_grenades_per_match": round(_safe_float(row.get("avg_grenades_per_match")), 1),
+                        "avg_damage_per_grenade": round(_safe_float(row.get("avg_damage_per_grenade")), 1),
                         "avg_enemies_flashed_per_match": round(_safe_float(row.get("avg_enemies_flashed_per_match")), 1),
                         "avg_allies_flashed_per_match": round(_safe_float(row.get("avg_allies_flashed_per_match")), 1),
                         "total_allies_flashed": _safe_int(row.get("total_allies_flashed")),
                         "total_flashes_thrown": _safe_int(row.get("total_flashes_thrown")),
                         "total_smokes_thrown": _safe_int(row.get("total_smokes_thrown")),
                         "avg_head_acc": round(_safe_float(row.get("avg_head_acc")), 1),
+                        "avg_hs_rate": round(_safe_float(row.get("avg_hs_rate")), 1),
                         "avg_accuracy": round(_safe_float(row.get("avg_accuracy")), 1),
+                        "avg_kpr": round(_safe_float(row.get("avg_kpr")), 2),
+                        "total_aim_shots": _safe_int(row.get("total_aim_shots")),
+                        "total_hit_head": _safe_int(row.get("total_hit_head")),
+                        "total_hit_chest": _safe_int(row.get("total_hit_chest")),
+                        "total_hit_stomach": _safe_int(row.get("total_hit_stomach")),
+                        "total_hit_arms": _safe_int(row.get("total_hit_arms")),
+                        "total_hit_legs": _safe_int(row.get("total_hit_legs")),
                         "avg_solo_isolated_t": round(_safe_float(row.get("avg_solo_isolated_t")), 1),
                         "avg_solo_isolated_ct": round(_safe_float(row.get("avg_solo_isolated_ct")), 1),
                         "total_solo_kills": _safe_int(row.get("total_solo_kills")),
@@ -570,6 +607,7 @@ def export_gc_advanced_data(output_path: str = "web/src/data/gc-advanced.json") 
                         "total_5k": _safe_int(row.get("total_5k")),
                         "avg_survival_rate": round(_safe_float(row.get("avg_survival_rate")), 1),
                         "top_archetype_key": str(row.get("top_archetype_key") or ""),
+                        "top_weapon": str(row.get("top_weapon") or ""),
                     }
                 )
             )
@@ -712,16 +750,120 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
     return payload
 
 
+def _serialize_gc_squad_player(base: Dict[str, Any], sb: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Merge a squad player row with optional GC detailed scoreboard fields."""
+    if not sb:
+        kills = _safe_int(base.get("kills"))
+        deaths = _safe_int(base.get("deaths"))
+        return {
+            **base,
+            "diff": kills - deaths,
+            "round_swing": round(_safe_float(base.get("round_swing")), 4),
+        }
+
+    kills = _safe_int(sb.get("kills") or base.get("kills"))
+    deaths = _safe_int(sb.get("deaths") or base.get("deaths"))
+    rp_sb = _safe_int(sb.get("rating_points"))
+    rp_base = _safe_int(base.get("rating_points"))
+    rating_points = rp_sb if rp_sb != 0 else (rp_base if rp_base != 0 else _safe_int(round(_safe_float(base.get("rating_diff")))))
+    return {
+        "nick": str(base.get("nick") or sb.get("nick") or ""),
+        "player_id": _safe_int(sb.get("player_id") or base.get("player_id")),
+        "level": _safe_int(sb.get("level")),
+        "avatar_url": str(sb.get("avatar_url") or ""),
+        "team": str(sb.get("team") or ""),
+        "kills": kills,
+        "assists": _safe_int(sb.get("assists")),
+        "deaths": deaths,
+        "diff": kills - deaths,
+        "adr": round(_safe_float(sb.get("adr") or base.get("adr")), 1),
+        "kdr": round(_safe_float(sb.get("kdr")), 2),
+        "kast": round(_safe_float(sb.get("kast")), 1),
+        "hs_percent": round(_safe_float(sb.get("aim_hs_rate") or base.get("hs_percent")), 1),
+        "gc_rating": round(_safe_float(sb.get("gc_rating") or base.get("gc_rating")), 2),
+        "round_swing": round(_safe_float(sb.get("round_swing")), 4),
+        "rating_points": rating_points,
+        "has_win_streak": _safe_int(sb.get("has_win_streak")),
+        "archetype_key": str(sb.get("archetype_key") or ""),
+        "archetype_tier": str(sb.get("archetype_tier") or ""),
+        "entry_duels": _safe_int(sb.get("entry_duels")),
+        "entry_won": _safe_int(sb.get("entry_won")),
+        "entry_lost": _safe_int(sb.get("entry_lost")),
+        "entry_success_rate": round(_safe_float(sb.get("entry_success_rate")), 1),
+        "entry_per_round": round(_safe_float(sb.get("entry_per_round")), 2),
+        "entry_won_ct": _safe_int(sb.get("entry_won_ct")),
+        "entry_total_ct": _safe_int(sb.get("entry_total_ct")),
+        "entry_won_t": _safe_int(sb.get("entry_won_t")),
+        "entry_total_t": _safe_int(sb.get("entry_total_t")),
+        "rounds_won_after_opening": _safe_int(sb.get("rounds_won_after_opening")),
+        "opening_deaths": _safe_int(sb.get("opening_deaths")),
+        "trades_made": _safe_int(sb.get("trades_made")),
+        "traded_deaths": _safe_int(sb.get("traded_deaths")),
+        "trade_rate": round(_safe_float(sb.get("trade_rate")), 1),
+        "trade_avg_time": round(_safe_float(sb.get("trade_avg_time")), 1),
+        "untraded_deaths": _safe_int(sb.get("untraded_deaths")),
+        "trades_ct": _safe_int(sb.get("trades_ct")),
+        "trades_t": _safe_int(sb.get("trades_t")),
+        "clutch_situations": _safe_int(sb.get("clutch_situations")),
+        "clutch_won": _safe_int(sb.get("clutch_won")),
+        "clutch_rate": round(_safe_float(sb.get("clutch_rate")), 1),
+        "clutch_1v1_won": _safe_int(sb.get("clutch_1v1_won")),
+        "clutch_1v1_total": _safe_int(sb.get("clutch_1v1_total")),
+        "clutch_1vn_won": _safe_int(sb.get("clutch_1vn_won")),
+        "clutch_1vn_total": _safe_int(sb.get("clutch_1vn_total")),
+        "clutch_biggest": str(sb.get("clutch_biggest") or "-"),
+        "clutch_details": sb.get("clutch_details") if isinstance(sb.get("clutch_details"), list) else [],
+        "solo_isolated_t": round(_safe_float(sb.get("solo_isolated_t")), 1),
+        "solo_isolated_ct": round(_safe_float(sb.get("solo_isolated_ct")), 1),
+        "solo_kills": _safe_int(sb.get("solo_kills")),
+        "solo_kills_per_round": round(_safe_float(sb.get("solo_kills_per_round")), 3),
+        "utility_damage": _safe_int(sb.get("utility_damage")),
+        "flash_assists": _safe_int(sb.get("flash_assists")),
+        "enemies_flashed": _safe_int(sb.get("enemies_flashed")),
+        "allies_flashed": _safe_int(sb.get("allies_flashed")),
+        "grenades_thrown": _safe_int(sb.get("grenades_thrown")),
+        "damage_per_grenade": round(_safe_float(sb.get("damage_per_grenade")), 1),
+        "flashes_thrown": _safe_int(sb.get("flashes_thrown")),
+        "smokes_thrown": _safe_int(sb.get("smokes_thrown")),
+        "aim_accuracy": round(_safe_float(sb.get("aim_accuracy")), 1),
+        "aim_hs_rate": round(_safe_float(sb.get("aim_hs_rate")), 1),
+        "aim_head_acc": round(_safe_float(sb.get("aim_head_acc")), 1),
+        "aim_kpr": round(_safe_float(sb.get("aim_kpr")), 2),
+        "main_weapon": str(sb.get("main_weapon") or ""),
+        "aim_shots": _safe_int(sb.get("aim_shots")),
+        "hit_head": _safe_int(sb.get("hit_head")),
+        "hit_chest": _safe_int(sb.get("hit_chest")),
+        "hit_stomach": _safe_int(sb.get("hit_stomach")),
+        "hit_arms": _safe_int(sb.get("hit_arms")),
+        "hit_legs": _safe_int(sb.get("hit_legs")),
+        "rounds_played": _safe_int(sb.get("rounds_played")),
+        "rounds_survived": _safe_int(sb.get("rounds_survived")),
+        "multi_2k": _safe_int(sb.get("multi_2k")),
+        "multi_3k": _safe_int(sb.get("multi_3k")),
+        "multi_4k": _safe_int(sb.get("multi_4k")),
+        "multi_5k": _safe_int(sb.get("multi_5k")),
+        "profile_opening": round(_safe_float(sb.get("profile_opening")), 2),
+        "profile_trading": round(_safe_float(sb.get("profile_trading")), 2),
+        "profile_closing": round(_safe_float(sb.get("profile_closing")), 2),
+        "profile_sniping": round(_safe_float(sb.get("profile_sniping")), 2),
+        "profile_utility": round(_safe_float(sb.get("profile_utility")), 2),
+        "profile_fragging": round(_safe_float(sb.get("profile_fragging")), 2),
+        "profile_solo": round(_safe_float(sb.get("profile_solo")), 2),
+    }
+
+
 def build_matches_list(
     matches_df: Optional[pd.DataFrame],
     limit: int = 150,
     insights_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    gc_scoreboards_map: Optional[Dict[str, List[Dict[str, Any]]]] = None,
 ) -> List[Dict[str, Any]]:
     """Group player-match rows by unique match_id into match cards with squad breakdown."""
     if matches_df is None or matches_df.empty:
         return []
 
     insights_lookup = insights_map or {}
+    sb_lookup = gc_scoreboards_map or {}
     grouped: Dict[str, Dict[str, Any]] = {}
     ordered_ids: List[str] = []
 
@@ -739,6 +881,8 @@ def build_matches_list(
                 "month": str(row.get("month") or ""),
                 "map": str(row.get("map") or "Unknown"),
                 "platform": str(row.get("platform") or "GC"),
+                "team_name_a": str(row.get("team_name_a") or "Time A"),
+                "team_name_b": str(row.get("team_name_b") or "Time B"),
                 "score_a": _safe_int(row.get("score_a")),
                 "score_b": _safe_int(row.get("score_b")),
                 "win": _safe_int(row.get("win")),
@@ -749,25 +893,39 @@ def build_matches_list(
                 "insights": ins.get("insights") if isinstance(ins.get("insights"), list) else [],
                 "pistol_wins_a": _safe_int(ins.get("pistol_wins_a")),
                 "pistol_wins_b": _safe_int(ins.get("pistol_wins_b")),
+                "prob_win_a": round(_safe_float(ins.get("prob_win_a")), 1),
+                "prob_win_b": round(_safe_float(ins.get("prob_win_b")), 1),
+                "demo_url": str(ins.get("demo_url") or ""),
+                "rounds": ins.get("rounds") if isinstance(ins.get("rounds"), list) else [],
+                "has_gc_details": False,
                 "squad": [],
             }
         nick = str(row.get("player_nick") or row.get("nick") or "")
         if nick:
-            grouped[mid]["squad"].append(
-                {
-                    "nick": nick,
-                    "kills": _safe_int(row.get("kills")),
-                    "deaths": _safe_int(row.get("deaths")),
-                    "adr": round(_safe_float(row.get("adr")), 1),
-                    "hs_percent": round(_safe_float(row.get("hs_percent")), 1),
-                    "gc_rating": round(_safe_float(row.get("gc_rating")), 2),
-                }
+            pid = _safe_int(row.get("player_id"))
+            sb_rows = sb_lookup.get(mid) or []
+            matched_sb = next(
+                (s for s in sb_rows if (pid and _safe_int(s.get("player_id")) == pid) or str(s.get("nick") or "") == nick),
+                None,
             )
+            if matched_sb is not None:
+                grouped[mid]["has_gc_details"] = True
+            base_player = {
+                "nick": nick,
+                "kills": _safe_int(row.get("kills")),
+                "deaths": _safe_int(row.get("deaths")),
+                "adr": round(_safe_float(row.get("adr")), 1),
+                "hs_percent": round(_safe_float(row.get("hs_percent")), 1),
+                "gc_rating": round(_safe_float(row.get("gc_rating")), 2),
+                "rating_diff": round(_safe_float(row.get("rating_diff")), 2),
+                "rating_points": _safe_int(row.get("rating_points")),
+            }
+            grouped[mid]["squad"].append(_serialize_gc_squad_player(base_player, matched_sb))
 
     results = []
     for mid in ordered_ids:
         entry = grouped[mid]
-        entry["squad"].sort(key=lambda p: (p["adr"], p["kills"]), reverse=True)
+        entry["squad"].sort(key=lambda p: (_safe_float(p.get("gc_rating")), _safe_float(p.get("adr")), _safe_int(p.get("kills"))), reverse=True)
         results.append(sanitize_for_json(entry))
     return results
 
@@ -782,6 +940,11 @@ def export_matches_data(output_path: str = "web/src/data/matches.json", limit: i
     except Exception:
         insights_map = {}
 
+    try:
+        gc_scoreboards_map = get_gc_squad_scoreboards_map()
+    except Exception:
+        gc_scoreboards_map = {}
+
     for platform in PLATFORMS:
         try:
             months = list(get_all_months(platform=platform))
@@ -792,7 +955,12 @@ def export_matches_data(output_path: str = "web/src/data/matches.json", limit: i
             df = get_matches_by_month(None, None, platform=platform)
         except TypeError:
             df = get_matches_by_month(None, None)
-        matches_by_platform[platform] = build_matches_list(df, limit=limit, insights_map=insights_map)
+        matches_by_platform[platform] = build_matches_list(
+            df,
+            limit=limit,
+            insights_map=insights_map,
+            gc_scoreboards_map=gc_scoreboards_map,
+        )
 
     payload = sanitize_for_json(
         {

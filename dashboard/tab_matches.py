@@ -5,6 +5,7 @@ import math
 import time
 from typing import Any, Optional
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from analytics.metrics import compute_recent_form
@@ -16,6 +17,7 @@ from dashboard.data_cache import (
     get_matches_by_month,
 )
 from dashboard.tab_gc_advanced import format_gc_archetype
+from ui_theme import style_plotly_figure
 
 
 MATCH_ARCHETYPE_LABELS = {
@@ -113,6 +115,29 @@ def format_signed_pct(value: Any) -> str:
         return "-"
     prefix = "+" if num > 0 else ""
     return f"{prefix}{num:.2f}%"
+
+
+def format_swing_pct(value: Any) -> str:
+    """Format a decimal Round Swing fraction (e.g. 0.056 -> '+5.6%')."""
+    if not _is_valid_num(value):
+        return "-"
+    pct = float(value) * 100.0
+    if abs(pct) < 0.05:
+        return "0.0%"
+    prefix = "+" if pct > 0 else ""
+    return f"{prefix}{pct:.1f}%"
+
+
+def filter_squad_scoreboard(df: pd.DataFrame) -> pd.DataFrame:
+    """Filter a GC match scoreboard DataFrame to ONLY known squad players."""
+    if df is None or df.empty:
+        return df
+    mask = pd.Series(False, index=df.index)
+    if "is_core_squad" in df.columns:
+        mask = mask | (df["is_core_squad"].fillna(0).astype(int) == 1)
+    if "nick" in df.columns:
+        mask = mask | df["nick"].isin(CORE_PLAYERS)
+    return df[mask].copy()
 
 
 def render_tab_matches(
@@ -312,6 +337,14 @@ def render_tab_matches(
         st.info(f"ℹ️ As novas abas detalhadas da GC ainda não foram sincronizadas para a partida #{chosen_mid}. Clique no botão acima para sincronizar!")
         return
 
+    # Mantém mapa de nicks completo para os insights (ex.: Maior Rivalidade com o adversário)
+    nick_by_pid = {str(r["player_id"]): str(r["nick"]) for _, r in sb_data.iterrows()}
+    squad_sb = filter_squad_scoreboard(sb_data)
+
+    if squad_sb.empty:
+        st.info("Nenhum jogador conhecido do squad foi encontrado no scoreboard detalhado desta partida.")
+        return
+
     m_info_rows = matches_df[matches_df["match_id"] == chosen_mid]
     m_first = m_info_rows.iloc[0] if not m_info_rows.empty else None
     m_map = escape(str(m_first.get("map", ""))) if m_first is not None else ""
@@ -331,150 +364,187 @@ def render_tab_matches(
             f" &nbsp;•&nbsp; <span style='color:#a1a1aa; font-size:0.85rem;'>"
             f"Pistols: {int(match_insights.get('pistol_wins_a', 0))} x {int(match_insights.get('pistol_wins_b', 0))}</span>"
         )
+    prob_badge = ""
+    if match_insights and float(match_insights.get("prob_win_a") or 0) > 0:
+        prob_badge = (
+            f" &nbsp;•&nbsp; <span style='color:#38bdf8; font-size:0.85rem;'>"
+            f"{float(match_insights['prob_win_a']):.1f}% de vitória</span>"
+        )
 
     st.markdown(f"""
     <div style='background:linear-gradient(90deg, #18181b 0%, #111114 100%); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:12px 18px; margin-bottom:12px; font-variant-numeric:tabular-nums;'>
         <span style='font-size:1.25rem; font-weight:800; color:#fafafa;'>{m_map}</span> &nbsp;•&nbsp;
         <span style='font-size:1.35rem; font-weight:800; color:#f97316;'>{s_a}</span> <span style='color:#a1a1aa;'>x</span> <span style='font-size:1.35rem; font-weight:800; color:#38bdf8;'>{s_b}</span> &nbsp;•&nbsp;
-        <span style='color:#a1a1aa;'>{escape(t_a_name)} vs {escape(t_b_name)}</span>{match_arch_badge}{pistol_badge}
+        <span style='color:#a1a1aa;'>{escape(t_a_name)} vs {escape(t_b_name)}</span>{match_arch_badge}{pistol_badge}{prob_badge}
     </div>
     """, unsafe_allow_html=True)
 
-    if match_insights and match_insights.get("insights"):
-        nick_by_pid = {str(r["player_id"]): str(r["nick"]) for _, r in sb_data.iterrows()}
-        ins_list = match_insights["insights"][:3]
-        ins_cols = st.columns(len(ins_list))
-        for col, ins_obj in zip(ins_cols, ins_list):
-            i_title, i_desc = format_gc_insight(ins_obj, nick_by_pid)
-            with col:
-                st.markdown(
-                    f"<div style='background:#18181b; border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; margin-bottom:10px;'>"
-                    f"<div style='font-size:0.78rem; color:#f97316; font-weight:700;'>{escape(i_title)}</div>"
-                    f"<div style='font-size:0.86rem; color:#e4e4e7; margin-top:2px;'>{escape(i_desc)}</div>"
-                    f"</div>",
-                    unsafe_allow_html=True,
-                )
-
-    m_tab_geral, m_tab_entries, m_tab_trades, m_tab_clutch, m_tab_solo, m_tab_utility, m_tab_aim, m_tab_profile = st.tabs([
-        "📊 GERAL", "🚪 ENTRIES", "🔄 TRADES", "🏆 CLUTCH", "🥷 SOLO", "💣 UTILITÁRIAS", "🎯 MIRA", "🏅 PERFIL GC",
+    (
+        m_tab_overview,
+        m_tab_geral,
+        m_tab_opening,
+        m_tab_trading,
+        m_tab_closing,
+        m_tab_lurking,
+        m_tab_utility,
+        m_tab_fragging,
+    ) = st.tabs([
+        "📈 OVERVIEW",
+        "📊 GERAL",
+        "🚪 OPENING",
+        "🔄 TRADING",
+        "🏆 CLOSING",
+        "🥷 LURKING",
+        "💣 UTILITY",
+        "🎯 FRAGGING & SNIPING",
     ])
 
     def prep_p(df_in: pd.DataFrame) -> pd.DataFrame:
         p_df = df_in.copy()
-        p_df["Jogador"] = p_df.apply(lambda r: f"⭐ {r['nick']}" if r["is_core_squad"] == 1 else r["nick"], axis=1)
-        p_df["Nível"] = p_df["level"].apply(lambda l: f"Lv {int(l)}" if pd.notnull(l) else "-")
+        p_df["Jogador"] = p_df["nick"]
+        p_df["Nível"] = p_df["level"].apply(lambda l: f"Lv {int(l)}" if pd.notnull(l) and float(l) > 0 else "-")
         return p_df
 
-    for team_code in ["A", "B"]:
-        team_players = sb_data[sb_data["team"] == team_code].copy()
-        if team_players.empty:
-            continue
-        t_title = escape(t_a_name if team_code == "A" else t_b_name)
-        score_team = s_a if team_code == "A" else s_b
-        accent_color = "#f97316" if team_code == "A" else "#38bdf8"
-        team_header_html = (
-            f"<div style='background:#111114; border-left:3px solid {accent_color}; padding:8px 14px; "
-            f"border-radius:8px; margin-top:14px; margin-bottom:8px; font-weight:700; font-size:1rem; color:#fafafa;'>"
-            f"{score_team} &nbsp; {t_title}</div>"
-        )
+    with m_tab_overview:
+        if match_insights and match_insights.get("demo_url", "").startswith("https://"):
+            st.link_button("⬇ Baixar Demo da Partida", match_insights["demo_url"])
+        if match_insights and match_insights.get("insights"):
+            ins_list = match_insights["insights"][:3]
+            ins_cols = st.columns(len(ins_list))
+            for col, ins_obj in zip(ins_cols, ins_list):
+                i_title, i_desc = format_gc_insight(ins_obj, nick_by_pid)
+                with col:
+                    st.markdown(
+                        f"<div style='background:#18181b; border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; margin-bottom:10px;'>"
+                        f"<div style='font-size:0.78rem; color:#f97316; font-weight:700;'>{escape(i_title)}</div>"
+                        f"<div style='font-size:0.86rem; color:#e4e4e7; margin-top:2px;'>{escape(i_desc)}</div>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+        rounds = match_insights.get("rounds", []) if match_insights else []
+        if rounds:
+            rd_nums = [r.get("r", i + 1) for i, r in enumerate(rounds)]
+            rd_wp = [float(r.get("wpStart", 0.5)) * 100.0 for r in rounds]
+            rd_colors = ["#10b981" if r.get("w") == "A" else "#ef4444" for r in rounds]
+            fig_wp = go.Figure()
+            fig_wp.add_trace(go.Scatter(
+                x=rd_nums, y=rd_wp, mode="lines+markers",
+                line=dict(color="#38bdf8", width=2.5),
+                marker=dict(color=rd_colors, size=8),
+                hovertemplate="Round %{x}<br>Prob. Vitória A: %{y:.1f}%<extra></extra>",
+                name="Prob. Vitória A",
+            ))
+            fig_wp.add_hline(y=50, line_dash="dash", line_color="rgba(255,255,255,0.25)")
+            style_plotly_figure(fig_wp, height=280, margin=dict(l=20, r=20, t=30, b=25), yaxis=dict(range=[0, 100], title="Prob. (%)"), xaxis=dict(title="Round"))
+            st.plotly_chart(fig_wp, use_container_width=True)
+        else:
+            st.info("Rode `python enrich_gc_stats.py --refresh-incomplete` para carregar o gráfico round-a-round.")
 
-        with m_tab_geral:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            g_df = prep_p(team_players).sort_values(by=["gc_rating", "kills", "adr"], ascending=[False, False, False])
-            g_df["DIFF"] = g_df.apply(lambda r: f"+{r['kills'] - r['deaths']}" if (r["kills"] - r["deaths"]) > 0 else str(r["kills"] - r["deaths"]), axis=1)
-            g_df["KAST"] = g_df["kast"].apply(lambda v: f"{v:.0f}%")
-            g_df["GC RATING"] = g_df["gc_rating"].apply(lambda v: f"{v:.2f}")
-            g_df["ROUND SWING"] = g_df["round_swing"].apply(lambda v: f"{'+' if v > 0 else ''}{v:.4f}" if v != 0 else "-")
-            cols_g = ["Jogador", "Nível", "kills", "assists", "deaths", "DIFF", "adr", "kdr", "KAST", "ROUND SWING", "GC RATING"]
-            rename_g = {"kills": "K", "assists": "A", "deaths": "D", "adr": "ADR", "kdr": "KDR"}
-            if "archetype_key" in g_df.columns:
-                g_df["ARQUÉTIPO"] = g_df["archetype_key"].apply(format_gc_archetype)
-                cols_g.append("ARQUÉTIPO")
-            if all(c in g_df.columns for c in ("multi_2k", "multi_3k", "multi_4k", "multi_5k")):
-                g_df["MULTI"] = g_df.apply(
-                    lambda r: f"{int(r['multi_2k'] or 0)}/{int(r['multi_3k'] or 0)}/{int(r['multi_4k'] or 0)}/{int(r['multi_5k'] or 0)}",
-                    axis=1,
-                )
-                cols_g.append("MULTI")
-            st.dataframe(g_df[cols_g].rename(columns=rename_g).reset_index(drop=True), use_container_width=True)
+    with m_tab_geral:
+        g_df = prep_p(squad_sb).sort_values(by=["gc_rating", "kills", "adr"], ascending=[False, False, False])
+        g_df["GC RATING"] = g_df["gc_rating"].apply(lambda v: f"{float(v or 0):.2f}")
+        g_df["SWING"] = g_df["round_swing"].apply(format_swing_pct)
+        g_df["DIFF"] = g_df.apply(lambda r: f"+{int(r['kills'] - r['deaths'])}" if (r["kills"] - r["deaths"]) > 0 else str(int(r["kills"] - r["deaths"])), axis=1)
+        g_df["KAST"] = g_df["kast"].apply(lambda v: f"{float(v or 0):.0f}%")
+        cols_g = ["Jogador", "Nível", "GC RATING", "SWING", "kills", "assists", "deaths", "DIFF", "adr", "kdr", "KAST"]
+        rename_g = {"kills": "K", "assists": "A", "deaths": "D", "adr": "ADR", "kdr": "KDR"}
+        if "rating_points" in g_df.columns:
+            g_df["RP"] = g_df["rating_points"].apply(lambda v: f"{int(v)}" if _is_valid_num(v) and int(v) != 0 else "-")
+            cols_g.append("RP")
+        if "archetype_key" in g_df.columns:
+            g_df["ARQUÉTIPO"] = g_df["archetype_key"].apply(format_gc_archetype)
+            cols_g.append("ARQUÉTIPO")
+        st.dataframe(g_df[cols_g].rename(columns=rename_g).reset_index(drop=True), use_container_width=True)
 
-        with m_tab_entries:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            en_df = prep_p(team_players).sort_values(by=["entry_won", "entry_duels", "entry_success_rate"], ascending=[False, False, False])
-            en_df["DUELOS DE ABERTURA"] = en_df["entry_duels"]
-            en_df["VENCIDOS"] = en_df["entry_won"]
-            en_df["PERDIDOS"] = en_df["entry_lost"]
-            en_df["SUCESSO"] = en_df["entry_success_rate"].apply(lambda v: f"{v:.0f}%")
-            en_df["ABERTURAS/ROUND"] = en_df["entry_per_round"].apply(lambda v: f"{v:.2f}")
-            st.dataframe(en_df[["Jogador", "Nível", "DUELOS DE ABERTURA", "VENCIDOS", "PERDIDOS", "SUCESSO", "ABERTURAS/ROUND"]].reset_index(drop=True), use_container_width=True)
+    with m_tab_opening:
+        en_df = prep_p(squad_sb).sort_values(by=["entry_won", "entry_duels", "entry_success_rate"], ascending=[False, False, False])
+        en_df["DUELOS"] = en_df["entry_duels"]
+        en_df["VENCIDOS"] = en_df["entry_won"]
+        en_df["PERDIDOS"] = en_df["entry_lost"]
+        en_df["SUCESSO"] = en_df["entry_success_rate"].apply(lambda v: f"{float(v or 0):.0f}%")
+        en_df["ABERTURAS/R"] = en_df["entry_per_round"].apply(lambda v: f"{float(v or 0):.2f}")
+        en_cols = ["Jogador", "Nível", "DUELOS", "VENCIDOS", "PERDIDOS", "SUCESSO", "ABERTURAS/R"]
+        if "profile_opening" in en_df.columns:
+            en_df["NOTA OPENING"] = en_df["profile_opening"].apply(lambda v: f"{float(v or 0):.2f}")
+            en_cols.append("NOTA OPENING")
+        st.dataframe(en_df[en_cols].reset_index(drop=True), use_container_width=True)
 
-        with m_tab_trades:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            tr_df = prep_p(team_players).sort_values(by=["trades_made", "traded_deaths", "trade_rate"], ascending=[False, False, False])
-            tr_df["TRADES FEITOS"] = tr_df["trades_made"]
-            tr_df["MORTES TROCADAS"] = tr_df["traded_deaths"]
-            tr_df["TAXA DE TROCA"] = tr_df["trade_rate"].apply(lambda v: f"{v:.0f}%")
-            tr_df["TEMPO MÉDIO"] = tr_df["trade_avg_time"].apply(lambda v: f"{v:.1f}s")
-            st.dataframe(tr_df[["Jogador", "Nível", "TRADES FEITOS", "MORTES TROCADAS", "TAXA DE TROCA", "TEMPO MÉDIO"]].reset_index(drop=True), use_container_width=True)
+    with m_tab_trading:
+        tr_df = prep_p(squad_sb).sort_values(by=["trades_made", "traded_deaths", "trade_rate"], ascending=[False, False, False])
+        tr_df["TRADES FEITOS"] = tr_df["trades_made"]
+        tr_df["MORTES TROCADAS"] = tr_df["traded_deaths"]
+        tr_df["TAXA DE TROCA"] = tr_df["trade_rate"].apply(lambda v: f"{float(v or 0):.0f}%")
+        tr_df["TEMPO MÉDIO"] = tr_df["trade_avg_time"].apply(lambda v: f"{float(v or 0):.1f}s")
+        tr_cols = ["Jogador", "Nível", "TRADES FEITOS", "MORTES TROCADAS", "TAXA DE TROCA", "TEMPO MÉDIO"]
+        if "profile_trading" in tr_df.columns:
+            tr_df["NOTA TRADING"] = tr_df["profile_trading"].apply(lambda v: f"{float(v or 0):.2f}")
+            tr_cols.append("NOTA TRADING")
+        st.dataframe(tr_df[tr_cols].reset_index(drop=True), use_container_width=True)
 
-        with m_tab_clutch:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            cl_df = prep_p(team_players).sort_values(by=["clutch_won", "clutch_situations", "clutch_rate"], ascending=[False, False, False])
-            cl_df["SITUAÇÕES"] = cl_df["clutch_situations"]
-            cl_df["VENCIDOS"] = cl_df["clutch_won"]
-            cl_df["APROVEITAMENTO"] = cl_df["clutch_rate"].apply(lambda v: f"{v:.0f}%")
-            cl_df["1V1"] = cl_df.apply(lambda r: f"{int(r['clutch_1v1_won'])}/{int(r['clutch_1v1_total'])}", axis=1)
-            cl_df["1VN"] = cl_df.apply(lambda r: f"{int(r['clutch_1vn_won'])}/{int(r['clutch_1vn_total'])}", axis=1)
-            cl_df["MAIOR VIRADA"] = cl_df["clutch_biggest"].fillna("-")
-            st.dataframe(cl_df[["Jogador", "Nível", "SITUAÇÕES", "VENCIDOS", "APROVEITAMENTO", "1V1", "1VN", "MAIOR VIRADA"]].reset_index(drop=True), use_container_width=True)
+    with m_tab_closing:
+        cl_df = prep_p(squad_sb).sort_values(by=["clutch_won", "clutch_situations", "clutch_rate"], ascending=[False, False, False])
+        cl_df["SITUAÇÕES"] = cl_df["clutch_situations"]
+        cl_df["VENCIDOS"] = cl_df["clutch_won"]
+        cl_df["APROVEITAMENTO"] = cl_df["clutch_rate"].apply(lambda v: f"{float(v or 0):.0f}%")
+        cl_df["1V1"] = cl_df.apply(lambda r: f"{int(r['clutch_1v1_won'])}/{int(r['clutch_1v1_total'])}", axis=1)
+        cl_df["1VN"] = cl_df.apply(lambda r: f"{int(r['clutch_1vn_won'])}/{int(r['clutch_1vn_total'])}", axis=1)
+        cl_df["MAIOR VIRADA"] = cl_df["clutch_biggest"].fillna("-")
+        cl_cols = ["Jogador", "Nível", "SITUAÇÕES", "VENCIDOS", "APROVEITAMENTO", "1V1", "1VN", "MAIOR VIRADA"]
+        if "profile_closing" in cl_df.columns:
+            cl_df["NOTA CLOSING"] = cl_df["profile_closing"].apply(lambda v: f"{float(v or 0):.2f}")
+            cl_cols.append("NOTA CLOSING")
+        st.dataframe(cl_df[cl_cols].reset_index(drop=True), use_container_width=True)
 
-        with m_tab_solo:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            if "solo_isolated_t" in team_players.columns:
-                sl_df = prep_p(team_players).sort_values(by=["solo_kills", "solo_isolated_t"], ascending=[False, False])
-                sl_df["ISOLADO TR"] = sl_df["solo_isolated_t"].apply(lambda v: f"{float(v or 0):.1f}%")
-                sl_df["ISOLADO CT"] = sl_df["solo_isolated_ct"].apply(lambda v: f"{float(v or 0):.1f}%")
-                sl_df["SOLO KILLS"] = sl_df["solo_kills"]
-                sl_df["SOLO KPR"] = sl_df["solo_kills_per_round"].apply(lambda v: f"{float(v or 0):.2f}")
-                st.dataframe(sl_df[["Jogador", "Nível", "ISOLADO TR", "ISOLADO CT", "SOLO KILLS", "SOLO KPR"]].reset_index(drop=True), use_container_width=True)
-            else:
-                st.info("Atualize esta partida para visualizar métricas Solo/Lurk.")
+    with m_tab_lurking:
+        if "solo_isolated_t" in squad_sb.columns:
+            sl_df = prep_p(squad_sb).sort_values(by=["solo_kills", "solo_isolated_t"], ascending=[False, False])
+            sl_df["ISOLADO TR"] = sl_df["solo_isolated_t"].apply(lambda v: f"{float(v or 0):.1f}%")
+            sl_df["ISOLADO CT"] = sl_df["solo_isolated_ct"].apply(lambda v: f"{float(v or 0):.1f}%")
+            sl_df["SOLO KILLS"] = sl_df["solo_kills"]
+            sl_df["SOLO KPR"] = sl_df["solo_kills_per_round"].apply(lambda v: f"{float(v or 0):.2f}")
+            sl_cols = ["Jogador", "Nível", "ISOLADO TR", "ISOLADO CT", "SOLO KILLS", "SOLO KPR"]
+            if "profile_solo" in sl_df.columns:
+                sl_df["NOTA SOLO"] = sl_df["profile_solo"].apply(lambda v: f"{float(v or 0):.2f}")
+                sl_cols.append("NOTA SOLO")
+            st.dataframe(sl_df[sl_cols].reset_index(drop=True), use_container_width=True)
+        else:
+            st.info("Atualize esta partida para visualizar métricas Lurking / Solo.")
 
-        with m_tab_utility:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            ut_df = prep_p(team_players).sort_values(by=["utility_damage", "flash_assists", "enemies_flashed"], ascending=[False, False, False])
-            ut_df["DANO DE UTILITÁRIA"] = ut_df["utility_damage"]
-            ut_df["FLASH ASSIST"] = ut_df["flash_assists"]
-            ut_df["INIMIGOS CEGADOS"] = ut_df["enemies_flashed"]
-            ut_cols = ["Jogador", "Nível", "DANO DE UTILITÁRIA", "FLASH ASSIST", "INIMIGOS CEGADOS"]
-            if "allies_flashed" in ut_df.columns:
-                ut_df["ALIADOS CEGADOS"] = ut_df["allies_flashed"]
-                ut_cols.append("ALIADOS CEGADOS")
-            ut_df["GRANADAS"] = ut_df["grenades_thrown"]
-            ut_df["DANO POR GRANADA"] = ut_df["damage_per_grenade"].apply(lambda v: f"{v:.1f}")
-            ut_cols.extend(["GRANADAS", "DANO POR GRANADA"])
-            st.dataframe(ut_df[ut_cols].reset_index(drop=True), use_container_width=True)
+    with m_tab_utility:
+        ut_df = prep_p(squad_sb).sort_values(by=["utility_damage", "flash_assists", "enemies_flashed"], ascending=[False, False, False])
+        ut_df["DANO UTIL."] = ut_df["utility_damage"]
+        ut_df["FLASH ASSIST"] = ut_df["flash_assists"]
+        ut_df["INIM. CEGADOS"] = ut_df["enemies_flashed"]
+        ut_cols = ["Jogador", "Nível", "DANO UTIL.", "FLASH ASSIST", "INIM. CEGADOS"]
+        if "allies_flashed" in ut_df.columns:
+            ut_df["ALIAD. CEGADOS"] = ut_df["allies_flashed"]
+            ut_cols.append("ALIAD. CEGADOS")
+        ut_df["GRANADAS"] = ut_df["grenades_thrown"]
+        ut_df["DANO/GRAN."] = ut_df["damage_per_grenade"].apply(lambda v: f"{float(v or 0):.1f}")
+        ut_cols.extend(["GRANADAS", "DANO/GRAN."])
+        if "profile_utility" in ut_df.columns:
+            ut_df["NOTA UTILITY"] = ut_df["profile_utility"].apply(lambda v: f"{float(v or 0):.2f}")
+            ut_cols.append("NOTA UTILITY")
+        st.dataframe(ut_df[ut_cols].reset_index(drop=True), use_container_width=True)
 
-        with m_tab_aim:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            ai_df = prep_p(team_players).sort_values(by=["aim_accuracy", "aim_head_acc", "aim_hs_rate"], ascending=[False, False, False])
-            ai_df["PRECISÃO"] = ai_df["aim_accuracy"].apply(lambda v: f"{v:.0f}%")
-            ai_df["HS%"] = ai_df["aim_hs_rate"].apply(lambda v: f"{v:.0f}%")
-            ai_df["HEAD ACC."] = ai_df["aim_head_acc"].apply(lambda v: f"{v:.0f}%")
-            ai_df["ABATES/ROUND"] = ai_df["aim_kpr"].apply(lambda v: f"{v:.2f}")
-            ai_df["ARMA PRINCIPAL"] = ai_df["main_weapon"].fillna("-")
-            st.dataframe(ai_df[["Jogador", "Nível", "PRECISÃO", "HS%", "HEAD ACC.", "ABATES/ROUND", "ARMA PRINCIPAL"]].reset_index(drop=True), use_container_width=True)
-
-        with m_tab_profile:
-            st.markdown(team_header_html, unsafe_allow_html=True)
-            pf_cols = ["profile_opening", "profile_trading", "profile_closing", "profile_sniping", "profile_utility", "profile_fragging", "profile_solo"]
-            if all(c in team_players.columns for c in pf_cols):
-                pf_df = prep_p(team_players).sort_values(by=["profile_fragging", "gc_rating"], ascending=[False, False])
-                pf_df["ARQUÉTIPO"] = pf_df["archetype_key"].apply(format_gc_archetype) if "archetype_key" in pf_df.columns else "-"
-                st.dataframe(pf_df[["Jogador", "Nível", "ARQUÉTIPO", *pf_cols]].rename(columns={
-                    "profile_opening": "Opening", "profile_trading": "Trading",
-                    "profile_closing": "Closing", "profile_sniping": "Sniping",
-                    "profile_utility": "Utility", "profile_fragging": "Fragging", "profile_solo": "Solo",
-                }).reset_index(drop=True), use_container_width=True)
-            else:
-                st.info("Atualize esta partida para visualizar o Perfil 7 Pilares da GC.")
+    with m_tab_fragging:
+        ai_df = prep_p(squad_sb).sort_values(by=["aim_accuracy", "aim_head_acc", "aim_hs_rate"], ascending=[False, False, False])
+        ai_df["PRECISÃO"] = ai_df["aim_accuracy"].apply(lambda v: f"{float(v or 0):.0f}%")
+        ai_df["HS%"] = ai_df["aim_hs_rate"].apply(lambda v: f"{float(v or 0):.0f}%")
+        ai_df["HEAD ACC."] = ai_df["aim_head_acc"].apply(lambda v: f"{float(v or 0):.0f}%")
+        ai_df["KPR"] = ai_df["aim_kpr"].apply(lambda v: f"{float(v or 0):.2f}")
+        ai_df["ARMA"] = ai_df["main_weapon"].fillna("-")
+        ai_cols = ["Jogador", "Nível", "PRECISÃO", "HS%", "HEAD ACC.", "KPR", "ARMA"]
+        if all(c in ai_df.columns for c in ("multi_2k", "multi_3k", "multi_4k", "multi_5k")):
+            ai_df["2K/3K/4K/5K"] = ai_df.apply(
+                lambda r: f"{int(r['multi_2k'] or 0)}/{int(r['multi_3k'] or 0)}/{int(r['multi_4k'] or 0)}/{int(r['multi_5k'] or 0)}",
+                axis=1,
+            )
+            ai_cols.append("2K/3K/4K/5K")
+        if "profile_fragging" in ai_df.columns:
+            ai_df["FRAGGING"] = ai_df["profile_fragging"].apply(lambda v: f"{float(v or 0):.2f}")
+            ai_cols.append("FRAGGING")
+        if "profile_sniping" in ai_df.columns:
+            ai_df["SNIPING"] = ai_df["profile_sniping"].apply(lambda v: f"{float(v or 0):.2f}")
+            ai_cols.append("SNIPING")
+        st.dataframe(ai_df[ai_cols].reset_index(drop=True), use_container_width=True)

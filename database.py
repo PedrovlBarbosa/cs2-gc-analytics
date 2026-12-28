@@ -312,12 +312,27 @@ def init_db(db_path: str = DB_PATH):
         "multi_3k": "INTEGER DEFAULT 0",
         "multi_4k": "INTEGER DEFAULT 0",
         "multi_5k": "INTEGER DEFAULT 0",
+        "rating_points": "INTEGER DEFAULT 0",
+        "has_win_streak": "INTEGER DEFAULT 0",
+        "clutch_details_json": "TEXT DEFAULT '[]'",
     }
     cursor.execute("PRAGMA table_info(gc_match_scoreboard)")
     existing_sb_cols = {row[1] for row in cursor.fetchall()}
     for col, c_type in new_gc_col_migrations.items():
         if col not in existing_sb_cols:
             cursor.execute(f"ALTER TABLE gc_match_scoreboard ADD COLUMN {col} {c_type}")
+
+    insight_col_migrations = {
+        "prob_win_a": "REAL DEFAULT 0.0",
+        "prob_win_b": "REAL DEFAULT 0.0",
+        "demo_url": "TEXT DEFAULT ''",
+        "rounds_json": "TEXT DEFAULT '[]'",
+    }
+    cursor.execute("PRAGMA table_info(gc_match_insights)")
+    existing_ins_cols = {row[1] for row in cursor.fetchall()}
+    for col, c_type in insight_col_migrations.items():
+        if col not in existing_ins_cols:
+            cursor.execute(f"ALTER TABLE gc_match_insights ADD COLUMN {col} {c_type}")
 
     cursor.execute("PRAGMA table_info(matches)")
     existing_match_cols = {row[1] for row in cursor.fetchall()}
@@ -1444,6 +1459,70 @@ def find_matching_gc_match(player_id: int, month: str, map_name: str, score_a: i
     return None
 
 
+def normalize_gc_avatar_url(raw: Any) -> str:
+    """Normalize a Gamers Club player avatar URL without double-prefixing full URLs."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    lower = text.lower()
+    if lower.startswith("http://") or lower.startswith("https://"):
+        if lower.endswith((".jpg", ".jpeg", ".png", ".webp")):
+            return text
+        return f"{text}_medium.jpg"
+    return f"https://static.gamersclub.com.br/{text.lstrip('/')}_medium.jpg"
+
+
+def _normalize_gc_team(raw_team: Any) -> str:
+    s = str(raw_team or "").strip().upper()
+    if s in ("TEAM_A", "A"):
+        return "A"
+    if s in ("TEAM_B", "B"):
+        return "B"
+    return s or "A"
+
+
+def _compact_gc_rounds(rounds_list: Any) -> List[Dict[str, Any]]:
+    """Build a compact round-by-round summary with economy and win probability curve."""
+    if not isinstance(rounds_list, list):
+        return []
+    compact: List[Dict[str, Any]] = []
+    for rd in rounds_list:
+        if not isinstance(rd, dict):
+            continue
+        econ = rd.get("economy") or {}
+        eq_a = econ.get("A") if isinstance(econ, dict) else {}
+        eq_b = econ.get("B") if isinstance(econ, dict) else {}
+        events = rd.get("events") or []
+        wp_start = 0.5
+        wp_end = 0.5
+        if isinstance(events, list) and events:
+            first_ev = events[0] if isinstance(events[0], dict) else {}
+            last_ev = events[-1] if isinstance(events[-1], dict) else {}
+            try:
+                wp_start = round(float(first_ev.get("winProbABefore", 0.5)), 3)
+            except (TypeError, ValueError):
+                wp_start = 0.5
+            try:
+                wp_end = round(float(last_ev.get("winProbAAfter", wp_start)), 3)
+            except (TypeError, ValueError):
+                wp_end = wp_start
+        compact.append({
+            "r": int(rd.get("round", 0) or 0),
+            "w": str(rd.get("winnerTeam", "") or "").upper(),
+            "sa": int(rd.get("scoreA", 0) or 0),
+            "sb": int(rd.get("scoreB", 0) or 0),
+            "sideA": str(rd.get("teamASide", "") or "").upper(),
+            "end": str(rd.get("endReason", "") or ""),
+            "eqA": str((eq_a or {}).get("type", "") or ""),
+            "valA": int((eq_a or {}).get("value", 0) or 0),
+            "eqB": str((eq_b or {}).get("type", "") or ""),
+            "valB": int((eq_b or {}).get("value", 0) or 0),
+            "wpStart": wp_start,
+            "wpEnd": wp_end,
+        })
+    return compact
+
+
 def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data: Optional[Dict[str, Any]] = None, db_path: str = DB_PATH):
     """
     Salva e enriquece todos os dados detalhados da Gamers Club (Geral, Entries, Trades, Clutch, Utilitárias, Mira)
@@ -1459,26 +1538,44 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
     player_meta = {}
     team_a_name = "Time A"
     team_b_name = "Time B"
+    prob_win_a = 0.0
+    prob_win_b = 0.0
+    demo_url = ""
     if lobby_data and isinstance(lobby_data, dict):
         team_a_name = lobby_data.get("time_a") or "Time A"
         team_b_name = lobby_data.get("time_b") or "Time B"
-        jogos_players = lobby_data.get("jogos", {}).get("players", {})
+        try:
+            prob_win_a = round(float(lobby_data.get("prob_win_a") or 0.0), 2)
+        except (TypeError, ValueError):
+            prob_win_a = 0.0
+        try:
+            prob_win_b = round(float(lobby_data.get("prob_win_b") or 0.0), 2)
+        except (TypeError, ValueError):
+            prob_win_b = 0.0
+        jogos_obj = lobby_data.get("jogos") or {}
+        if isinstance(jogos_obj, dict):
+            demo_url = str(jogos_obj.get("demo") or "").strip()
+        jogos_players = jogos_obj.get("players", {}) if isinstance(jogos_obj, dict) else {}
         if isinstance(jogos_players, dict):
             for room, plist in jogos_players.items():
                 if isinstance(plist, list):
                     for pl in plist:
                         pid_str = str(pl.get("idplayer"))
-                        p_info = pl.get("player", {})
-                        avatar_url = ""
-                        if pl.get("plAvatar"):
-                            avatar_url = f"https://static.gamersclub.com.br/{pl.get('plAvatar')}_medium.jpg"
-                        nick = p_info.get("nick") or pl.get("player", {}).get("nick") or f"Player {pid_str}"
+                        p_info = pl.get("player", {}) or {}
+                        avatar_url = normalize_gc_avatar_url(pl.get("plAvatar"))
+                        nick = p_info.get("nick") or f"Player {pid_str}"
                         level = pl.get("level") or p_info.get("level")
+                        try:
+                            rp_val = int(float(pl.get("rating_points") or 0))
+                        except (TypeError, ValueError):
+                            rp_val = 0
                         player_meta[pid_str] = {
                             "nick": nick,
                             "level": int(level) if level else None,
                             "avatar_url": avatar_url,
-                            "team": str(pl.get("player_room", room)).upper()
+                            "team": _normalize_gc_team(pl.get("player_room", room)),
+                            "rating_points": rp_val,
+                            "has_win_streak": 1 if pl.get("hasWinStreak") else 0,
                         }
                         
     players_stats = stats_data.get("players", {})
@@ -1498,9 +1595,11 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         nick = meta.get("nick") or f"Jogador {pid_str}"
         level = meta.get("level")
         avatar_url = meta.get("avatar_url", "")
-        team = pdata.get("team") or meta.get("team", "A")
+        team = _normalize_gc_team(pdata.get("team") or meta.get("team", "A"))
         team_name = team_a_name if team == "A" else team_b_name
         is_core = 1 if nick in CORE_PLAYERS else 0
+        rating_points = int(meta.get("rating_points", 0) or 0)
+        has_win_streak = int(meta.get("has_win_streak", 0) or 0)
         
         row = pdata.get("row", {})
         sb = scoreboard.get(pid_str, {})
@@ -1567,6 +1666,11 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         cl_1vn_t = int(clt.get("oneVsManyTotal", 0) or 0)
         cl_biggest_raw = clt.get("biggestComeback")
         cl_biggest = f"1v{cl_biggest_raw}" if cl_biggest_raw else "-"
+        clutch_details_raw = det.get("clutch")
+        clutch_details_json = json.dumps(
+            clutch_details_raw if isinstance(clutch_details_raw, list) else [],
+            ensure_ascii=False,
+        )
 
         solo_iso_t = round(float(solo.get("isolatedT", 0.0) or 0.0), 1)
         solo_iso_ct = round(float(solo.get("isolatedCt", 0.0) or 0.0), 1)
@@ -1629,6 +1733,7 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             aim_accuracy, aim_hs_rate, aim_head_acc, aim_kpr, main_weapon,
             aim_shots, hit_head, hit_chest, hit_stomach, hit_arms, hit_legs,
             rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k,
+            rating_points, has_win_streak, clutch_details_json,
             updated_at
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?,
@@ -1648,12 +1753,13 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?,
+            ?, ?, ?,
             CURRENT_TIMESTAMP
         )
         ON CONFLICT(match_id, player_id) DO UPDATE SET
             nick = excluded.nick,
             level = COALESCE(excluded.level, gc_match_scoreboard.level),
-            avatar_url = COALESCE(excluded.avatar_url, gc_match_scoreboard.avatar_url),
+            avatar_url = CASE WHEN excluded.avatar_url != '' THEN excluded.avatar_url ELSE gc_match_scoreboard.avatar_url END,
             team = excluded.team,
             team_name = excluded.team_name,
             is_core_squad = excluded.is_core_squad,
@@ -1730,6 +1836,9 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             multi_3k = excluded.multi_3k,
             multi_4k = excluded.multi_4k,
             multi_5k = excluded.multi_5k,
+            rating_points = CASE WHEN excluded.rating_points != 0 THEN excluded.rating_points ELSE gc_match_scoreboard.rating_points END,
+            has_win_streak = CASE WHEN excluded.rating_points != 0 OR excluded.has_win_streak != 0 THEN excluded.has_win_streak ELSE gc_match_scoreboard.has_win_streak END,
+            clutch_details_json = excluded.clutch_details_json,
             updated_at = CURRENT_TIMESTAMP
         """, (
             str(match_id), pid, nick, level, avatar_url, team, team_name, is_core,
@@ -1748,7 +1857,8 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             ut_gr, ut_dpg, flashes_thrown, smokes_thrown,
             aim_acc, aim_hs, aim_head_acc, aim_kpr, aim_weapon,
             aim_shots, hit_head, hit_chest, hit_stomach, hit_arms, hit_legs,
-            rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k
+            rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k,
+            rating_points, has_win_streak, clutch_details_json
         ))
         
         # Atualiza a tabela matches se o jogador já estiver registrado nessa partida
@@ -1824,7 +1934,10 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             multi_2k = ?,
             multi_3k = ?,
             multi_4k = ?,
-            multi_5k = ?
+            multi_5k = ?,
+            rating_points = CASE WHEN ? != 0 THEN ? ELSE rating_points END,
+            has_win_streak = CASE WHEN ? != 0 OR ? != 0 THEN ? ELSE has_win_streak END,
+            clutch_details_json = ?
         WHERE match_id = ? AND player_id = ?
         """, (
             kills, kills,
@@ -1847,6 +1960,9 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             aim_acc, aim_hs, aim_head_acc, aim_kpr, aim_weapon,
             aim_shots, hit_head, hit_chest, hit_stomach, hit_arms, hit_legs,
             rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k,
+            rating_points, rating_points,
+            rating_points, has_win_streak, has_win_streak,
+            clutch_details_json,
             str(match_id), pid
         ))
 
@@ -1855,6 +1971,7 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
     match_arch_params = match_arch.get("params", {}) if isinstance(match_arch, dict) else {}
     insights_list = stats_data.get("insights") or []
     rounds_list = stats_data.get("rounds") or []
+    compact_rounds = _compact_gc_rounds(rounds_list)
     pistol_wins_a = 0
     pistol_wins_b = 0
     if isinstance(rounds_list, list):
@@ -1874,8 +1991,9 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
     cursor.execute("""
     INSERT INTO gc_match_insights (
         match_id, match_archetype_key, match_archetype_params, insights_json,
-        rounds_count, pistol_wins_a, pistol_wins_b, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        rounds_count, pistol_wins_a, pistol_wins_b,
+        prob_win_a, prob_win_b, demo_url, rounds_json, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(match_id) DO UPDATE SET
         match_archetype_key = excluded.match_archetype_key,
         match_archetype_params = excluded.match_archetype_params,
@@ -1883,6 +2001,10 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         rounds_count = excluded.rounds_count,
         pistol_wins_a = excluded.pistol_wins_a,
         pistol_wins_b = excluded.pistol_wins_b,
+        prob_win_a = CASE WHEN excluded.prob_win_a > 0 THEN excluded.prob_win_a ELSE gc_match_insights.prob_win_a END,
+        prob_win_b = CASE WHEN excluded.prob_win_b > 0 THEN excluded.prob_win_b ELSE gc_match_insights.prob_win_b END,
+        demo_url = CASE WHEN excluded.demo_url != '' THEN excluded.demo_url ELSE gc_match_insights.demo_url END,
+        rounds_json = CASE WHEN excluded.rounds_json != '[]' THEN excluded.rounds_json ELSE gc_match_insights.rounds_json END,
         updated_at = CURRENT_TIMESTAMP
     """, (
         str(match_id),
@@ -1892,6 +2014,10 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         len(rounds_list) if isinstance(rounds_list, list) else 0,
         pistol_wins_a,
         pistol_wins_b,
+        prob_win_a,
+        prob_win_b,
+        demo_url,
+        json.dumps(compact_rounds, ensure_ascii=False),
     ))
 
     played_at = parse_gc_timestamp_to_utc(lobby_data)
@@ -1906,6 +2032,7 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
 
 
 def _decode_insight_row(row: sqlite3.Row) -> Dict[str, Any]:
+    keys = set(row.keys())
     try:
         params = json.loads(row["match_archetype_params"] or "{}")
     except (ValueError, TypeError):
@@ -1914,6 +2041,10 @@ def _decode_insight_row(row: sqlite3.Row) -> Dict[str, Any]:
         insights = json.loads(row["insights_json"] or "[]")
     except (ValueError, TypeError):
         insights = []
+    try:
+        rounds = json.loads(row["rounds_json"] or "[]") if "rounds_json" in keys else []
+    except (ValueError, TypeError):
+        rounds = []
     return {
         "match_id": str(row["match_id"]),
         "match_archetype_key": str(row["match_archetype_key"] or ""),
@@ -1922,6 +2053,10 @@ def _decode_insight_row(row: sqlite3.Row) -> Dict[str, Any]:
         "rounds_count": int(row["rounds_count"] or 0),
         "pistol_wins_a": int(row["pistol_wins_a"] or 0),
         "pistol_wins_b": int(row["pistol_wins_b"] or 0),
+        "prob_win_a": float(row["prob_win_a"] or 0.0) if "prob_win_a" in keys else 0.0,
+        "prob_win_b": float(row["prob_win_b"] or 0.0) if "prob_win_b" in keys else 0.0,
+        "demo_url": str(row["demo_url"] or "") if "demo_url" in keys else "",
+        "rounds": rounds if isinstance(rounds, list) else [],
     }
 
 
@@ -1959,6 +2094,37 @@ def get_gc_match_scoreboard(match_id: str, db_path: str = DB_PATH) -> pd.DataFra
     conn.close()
     return df
 
+
+def get_gc_squad_scoreboards_map(db_path: str = DB_PATH) -> Dict[str, List[Dict[str, Any]]]:
+    """Bulk-load GC scoreboard rows restricted ONLY to known squad players, keyed by match_id."""
+    conn = get_connection(db_path)
+    try:
+        placeholders = ",".join(["?" for _ in CORE_PLAYERS])
+        rows = conn.execute(
+            f"""
+            SELECT * FROM gc_match_scoreboard
+            WHERE is_core_squad = 1 OR nick IN ({placeholders})
+            ORDER BY match_id ASC, gc_rating DESC, kills DESC
+            """,
+            list(CORE_PLAYERS),
+        ).fetchall()
+        result: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            item = dict(r)
+            mid = str(item.get("match_id") or "")
+            if not mid:
+                continue
+            try:
+                clutch_raw = json.loads(item.get("clutch_details_json") or "[]")
+            except (ValueError, TypeError):
+                clutch_raw = []
+            item["clutch_details"] = clutch_raw if isinstance(clutch_raw, list) else []
+            item["diff"] = int(item.get("kills") or 0) - int(item.get("deaths") or 0)
+            result.setdefault(mid, []).append(item)
+        return result
+    finally:
+        conn.close()
+
 def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_PATH) -> pd.DataFrame:
     """
     Calcula médias e totais consolidados das novas estatísticas da GC (Entries, Trades, Clutch,
@@ -1984,6 +2150,14 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         p.level,
         COUNT(m.match_id) as analyzed_matches,
         -- Geral & Impacto
+        SUM(COALESCE(sb.kills, m.kills, 0)) as total_kills,
+        SUM(COALESCE(sb.assists, 0)) as total_assists,
+        SUM(COALESCE(sb.deaths, m.deaths, 0)) as total_deaths,
+        ROUND(AVG(NULLIF(COALESCE(sb.adr, m.adr), 0.0)), 1) as avg_adr,
+        ROUND(AVG(NULLIF(sb.kdr, 0.0)), 2) as avg_kdr,
+        ROUND(AVG(NULLIF(sb.kast, 0.0)), 1) as avg_kast,
+        ROUND(AVG(CASE WHEN COALESCE(sb.rating_points, m.rating_points, 0) != 0 THEN COALESCE(sb.rating_points, m.rating_points) ELSE COALESCE(m.rating_diff, 0) END), 1) as avg_rating_points,
+        SUM(CASE WHEN COALESCE(sb.rating_points, m.rating_points, 0) != 0 THEN COALESCE(sb.rating_points, m.rating_points) ELSE COALESCE(m.rating_diff, 0) END) as total_rating_points,
         ROUND(AVG(NULLIF(m.gc_rating, 0.0)), 2) as avg_gc_rating,
         ROUND(AVG(m.round_swing), 4) as avg_round_swing,
         ROUND(SUM(m.round_swing), 3) as total_round_swing,
@@ -1991,6 +2165,7 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         SUM(m.entry_duels) as total_entry_duels,
         SUM(m.entry_won) as total_entry_won,
         SUM(m.entry_lost) as total_entry_lost,
+        SUM(COALESCE(m.opening_deaths, 0)) as total_opening_deaths,
         ROUND(CAST(SUM(m.entry_won) AS FLOAT) / NULLIF(SUM(m.entry_duels), 0) * 100, 1) as entry_success_rate,
         ROUND(AVG(NULLIF(m.entry_per_round, 0.0)), 2) as avg_entry_per_round,
         SUM(m.entry_won_ct) as total_entry_won_ct,
@@ -2065,6 +2240,7 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         ROUND(CAST(SUM(m.rounds_survived) AS FLOAT) / NULLIF(SUM(m.rounds_played), 0) * 100, 1) as avg_survival_rate
     FROM players p
     JOIN matches m ON p.player_id = m.player_id
+    LEFT JOIN gc_match_scoreboard sb ON sb.match_id = m.match_id AND sb.player_id = m.player_id
     WHERE {where_c}
     GROUP BY p.nick, p.player_id, p.level
     ORDER BY avg_gc_rating DESC, analyzed_matches DESC
@@ -2088,5 +2264,23 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
             if pid_val not in top_arch:
                 top_arch[pid_val] = str(r[1])
         df["top_archetype_key"] = df["player_id"].map(lambda x: top_arch.get(int(x), ""))
+
+        weapon_rows = conn.execute(
+            f"""
+            SELECT m.player_id, m.main_weapon, COUNT(*) as cnt
+            FROM players p
+            JOIN matches m ON p.player_id = m.player_id
+            WHERE {where_c} AND m.main_weapon IS NOT NULL AND m.main_weapon != ''
+            GROUP BY m.player_id, m.main_weapon
+            ORDER BY m.player_id ASC, cnt DESC
+            """,
+            params,
+        ).fetchall()
+        top_weapon: Dict[int, str] = {}
+        for r in weapon_rows:
+            pid_val = int(r[0])
+            if pid_val not in top_weapon:
+                top_weapon[pid_val] = str(r[1])
+        df["top_weapon"] = df["player_id"].map(lambda x: top_weapon.get(int(x), ""))
     conn.close()
     return df
