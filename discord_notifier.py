@@ -139,8 +139,49 @@ def _format_recent_matches_block(matches: List[Dict[str, Any]], limit: int = 5) 
     return "\n".join(lines)
 
 
-def _format_highlights_block(month_slice: Optional[Dict[str, Any]], limit: int = 3) -> str:
+def _format_highlights_block(
+    month_slice: Optional[Dict[str, Any]],
+    gc_month_rows: Optional[List[Dict[str, Any]]] = None,
+    limit: int = 3,
+) -> str:
     players = (month_slice or {}).get("players") or []
+    squad_by_nick = {str(p.get("nick") or ""): p for p in players if p.get("nick")}
+    medals = ["🥇", "🥈", "🥉"]
+
+    gc_valid = [r for r in (gc_month_rows or []) if float(r.get("avg_gc_rating") or 0.0) > 0.0]
+    if gc_valid:
+        eligible = [r for r in gc_valid if int(r.get("analyzed_matches") or 0) >= 3]
+        pool = eligible if eligible else gc_valid
+        ranked_gc = sorted(
+            pool,
+            key=lambda r: (
+                float(r.get("avg_gc_rating") or 0.0),
+                float((squad_by_nick.get(str(r.get("nick") or "")) or {}).get("adr") or 0.0),
+                float((squad_by_nick.get(str(r.get("nick") or "")) or {}).get("kdr") or 0.0),
+            ),
+            reverse=True,
+        )[:limit]
+        lines = []
+        for idx, r in enumerate(ranked_gc):
+            medal = medals[idx] if idx < len(medals) else "•"
+            nick = str(r.get("nick") or "-")
+            gc_rating = float(r.get("avg_gc_rating") or 0.0)
+            p = squad_by_nick.get(nick)
+            if p:
+                lines.append(
+                    f"{medal} **{nick}** — "
+                    f"**{_fmt_float(gc_rating, 2)}** GC Rating • "
+                    f"{_fmt_float(p.get('adr'))} ADR • "
+                    f"{_fmt_float(p.get('kdr'), 2)} K/D • "
+                    f"{_fmt_float(p.get('win_rate'))}% WR ({_fmt_int(p.get('matches'))}j)"
+                )
+            else:
+                lines.append(
+                    f"{medal} **{nick}** — "
+                    f"**{_fmt_float(gc_rating, 2)}** GC Rating ({_fmt_int(r.get('analyzed_matches'))}j)"
+                )
+        return "\n".join(lines)
+
     if not players:
         return ""
     eligible = [p for p in players if int(p.get("matches") or 0) >= 3]
@@ -150,7 +191,6 @@ def _format_highlights_block(month_slice: Optional[Dict[str, Any]], limit: int =
         key=lambda p: (float(p.get("adr") or 0.0), float(p.get("kdr") or 0.0)),
         reverse=True,
     )[:limit]
-    medals = ["🥇", "🥈", "🥉"]
     lines = []
     for idx, p in enumerate(ranked):
         medal = medals[idx] if idx < len(medals) else "•"
@@ -222,6 +262,7 @@ def build_discord_payload(
     new_matches: int = 0,
     trigger_source: str = "auto",
     site_url: str = DEFAULT_SITE_URL,
+    gc_advanced_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build a rich, size-safe Discord webhook payload from exported site JSON."""
     base_url = site_url.rstrip("/")
@@ -322,7 +363,13 @@ def build_discord_payload(
         "inline": False,
     })
 
-    highlights = _format_highlights_block(month_slice or all_slice, limit=3)
+    gc_slices = (gc_advanced_data or {}).get("slices") or {}
+    gc_month_rows = (
+        gc_slices.get(current_month)
+        if (current_month and current_month in gc_slices)
+        else gc_slices.get("ALL")
+    )
+    highlights = _format_highlights_block(month_slice or all_slice, gc_month_rows=gc_month_rows, limit=3)
     if highlights:
         fields.append({
             "name": f"⭐ Destaques do Mês ({current_month or 'Geral'})",
@@ -355,7 +402,9 @@ def build_discord_payload(
     return {"embeds": [embed]}
 
 
-def load_site_data(data_dir: str = "web/src/data") -> Tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]]]:
+def load_site_data(
+    data_dir: str = "web/src/data",
+) -> Tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """Load exported site JSON slices required by the Discord notifier."""
     base = Path(data_dir)
     squad_data = json.loads((base / "squad-poc.json").read_text(encoding="utf-8"))
@@ -363,7 +412,9 @@ def load_site_data(data_dir: str = "web/src/data") -> Tuple[Dict[str, Any], Dict
     matches_data = json.loads(matches_path.read_text(encoding="utf-8")) if matches_path.exists() else {}
     maps_path = base / "maps.json"
     maps_data = json.loads(maps_path.read_text(encoding="utf-8")) if maps_path.exists() else None
-    return squad_data, matches_data, maps_data
+    gc_adv_path = base / "gc-advanced.json"
+    gc_advanced_data = json.loads(gc_adv_path.read_text(encoding="utf-8")) if gc_adv_path.exists() else None
+    return squad_data, matches_data, maps_data, gc_advanced_data
 
 
 def send_discord_notification(webhook_url: str, payload: Dict[str, Any], timeout: int = 15) -> int:
@@ -391,7 +442,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             pass
 
     args = parse_args(argv)
-    squad_data, matches_data, maps_data = load_site_data(args.data_dir)
+    squad_data, matches_data, maps_data, gc_advanced_data = load_site_data(args.data_dir)
     payload = build_discord_payload(
         squad_data,
         matches_data,
@@ -399,6 +450,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         new_matches=args.new_matches,
         trigger_source=args.trigger_source,
         site_url=args.site_url,
+        gc_advanced_data=gc_advanced_data,
     )
 
     if args.dry_run:

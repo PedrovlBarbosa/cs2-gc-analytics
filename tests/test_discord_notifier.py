@@ -221,6 +221,61 @@ class TestDiscordNotifier(unittest.TestCase):
             with self.assertRaises(requests.HTTPError):
                 send_discord_notification("https://discord.com/api/webhooks/1/x", {"embeds": []})
 
+    def test_build_discord_payload_ranks_highlights_by_gc_rating_when_available(self):
+        from discord_notifier import build_discord_payload
+
+        gc_advanced_data = {
+            "slices": {
+                "2026-12": [
+                    {"nick": "Kinha", "avg_gc_rating": 1.10, "analyzed_matches": 20},
+                    {"nick": "KrannDy", "avg_gc_rating": 1.22, "analyzed_matches": 15},
+                    {"nick": "mch", "avg_gc_rating": 1.03, "analyzed_matches": 25},
+                    {"nick": "Sub", "avg_gc_rating": 1.90, "analyzed_matches": 1},
+                ]
+            }
+        }
+        payload = build_discord_payload(
+            _sample_squad_data(),
+            _sample_matches_data(),
+            maps_data=_sample_maps_data(),
+            gc_advanced_data=gc_advanced_data,
+            new_matches=2,
+        )
+        fields_by_name = {f["name"]: f["value"] for f in payload["embeds"][0]["fields"]}
+        highlights_text = next(v for k, v in fields_by_name.items() if "Destaques" in k)
+        lines = highlights_text.splitlines()
+        self.assertIn("KrannDy", lines[0])
+        self.assertIn("1.22", lines[0])
+        self.assertIn("GC Rating", lines[0])
+        self.assertIn("83.8", lines[0])
+        self.assertIn("Kinha", lines[1])
+        self.assertNotIn("Sub", highlights_text)
+
+    def test_load_site_data_loads_gc_advanced_json(self):
+        import json
+        import os
+        import tempfile
+        from discord_notifier import load_site_data
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for name, obj in (
+                ("squad-poc.json", {"slices": {}}),
+                ("matches.json", {"matchesByPlatform": {}}),
+                ("maps.json", {"slices": {}}),
+                ("gc-advanced.json", {"slices": {"ALL": []}}),
+            ):
+                with open(os.path.join(tmpdir, name), "w", encoding="utf-8") as fh:
+                    json.dump(obj, fh)
+            squad, matches, maps, gc_adv = load_site_data(tmpdir)
+            self.assertEqual(squad, {"slices": {}})
+            self.assertEqual(matches, {"matchesByPlatform": {}})
+            self.assertEqual(maps, {"slices": {}})
+            self.assertEqual(gc_adv, {"slices": {"ALL": []}})
+
+            os.remove(os.path.join(tmpdir, "gc-advanced.json"))
+            _, _, _, gc_adv_missing = load_site_data(tmpdir)
+            self.assertIsNone(gc_adv_missing)
+
 
 if __name__ == "__main__":
     unittest.main()

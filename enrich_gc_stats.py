@@ -14,37 +14,61 @@ if sys.platform == "win32":
 from collector import load_config, GamersClubCollector
 from database import DB_PATH, init_db
 
-def enrich_gc_matches(limit: Optional[int] = None, verbose: bool = True) -> int:
+def enrich_gc_matches(
+    limit: Optional[int] = None,
+    verbose: bool = True,
+    refresh_incomplete: bool = False,
+) -> int:
     """
-    Busca e enriquece partidas da Gamers Club com as novas estatísticas detalhadas
-    (Entries, Trades, Clutch, Utilitárias, Mira e Rating GC).
-    Começa pelas partidas mais recentes.
+    Busca e enriquece partidas da Gamers Club com as estatísticas detalhadas
+    (Entries, Trades, Clutch, Solo/Lurk, Perfil 7 Pilares, Arquétipos, Insights,
+    Hitboxes reais, Utilitárias, Mira e Rating GC).
+    Quando refresh_incomplete=True, também re-busca partidas antigas sem os campos novos.
     """
-    init_db()
-    conn = sqlite3.connect(DB_PATH)
+    from database import get_connection, init_db as _init_db
+
+    _init_db(DB_PATH)
+    conn = get_connection(DB_PATH)
     cursor = conn.cursor()
-    
-    # Seleciona partidas da GC que ainda não têm dados no scoreboard
-    query = """
-    SELECT DISTINCT m.match_id, m.month
-    FROM matches m
-    WHERE m.platform = 'GC'
-      AND m.match_id NOT IN (SELECT DISTINCT match_id FROM gc_match_scoreboard)
-    ORDER BY m.month DESC, m.match_id DESC
-    """
-    if limit:
-        query += f" LIMIT {limit}"
-        
-    matches_to_enrich = cursor.execute(query).fetchall()
+
+    if refresh_incomplete:
+        query = """
+        SELECT DISTINCT m.match_id, m.month
+        FROM matches m
+        WHERE m.platform = 'GC'
+          AND (
+              m.match_id NOT IN (SELECT DISTINCT match_id FROM gc_match_scoreboard)
+              OR m.match_id NOT IN (SELECT DISTINCT match_id FROM gc_match_insights)
+              OR m.match_id IN (
+                  SELECT DISTINCT match_id FROM gc_match_scoreboard
+                  WHERE profile_opening = 0 AND hit_chest = 0 AND solo_isolated_t = 0
+              )
+          )
+        ORDER BY m.month DESC, CAST(m.match_id AS INTEGER) DESC
+        """
+    else:
+        query = """
+        SELECT DISTINCT m.match_id, m.month
+        FROM matches m
+        WHERE m.platform = 'GC'
+          AND m.match_id NOT IN (SELECT DISTINCT match_id FROM gc_match_scoreboard)
+        ORDER BY m.month DESC, CAST(m.match_id AS INTEGER) DESC
+        """
+    if limit is not None:
+        query += " LIMIT ?"
+        matches_to_enrich = cursor.execute(query, (int(limit),)).fetchall()
+    else:
+        matches_to_enrich = cursor.execute(query).fetchall()
     conn.close()
-    
+
     if not matches_to_enrich:
         if verbose:
             print("✅ Todas as partidas recentes da Gamers Club já estão com as novas estatísticas em dia!")
         return 0
 
     if verbose:
-        print(f"⚡ Verificando novas estatísticas da GC para {len(matches_to_enrich)} partidas recentes...")
+        mode = "re-enriquecimento completo" if refresh_incomplete else "novas partidas"
+        print(f"⚡ Verificando novas estatísticas da GC ({mode}) para {len(matches_to_enrich)} partidas...")
 
     cfg = load_config()
     collector = GamersClubCollector(cfg)
@@ -64,9 +88,9 @@ def enrich_gc_matches(limit: Optional[int] = None, verbose: bool = True) -> int:
                 consecutive_unavailable += 1
                 if verbose and consecutive_unavailable <= 5:
                     print(f"  [{i}/{len(matches_to_enrich)}] Partida {mid} ({month}) -> Estatísticas indisponíveis na GC")
-            
+
             time.sleep(0.05)
-            
+
             # Se encontrar 10 partidas consecutivas indisponíveis, são partidas anteriores à atualização da GC
             if consecutive_unavailable >= 10:
                 if verbose:
@@ -77,9 +101,13 @@ def enrich_gc_matches(limit: Optional[int] = None, verbose: bool = True) -> int:
                 print(f"  Erro na partida {mid}: {e}")
 
     if verbose:
-        print(f"\n🎉 Concluído! {enriched_count} partidas novas enriquecidas com as novas estatísticas da GC.")
+        print(f"\n🎉 Concluído! {enriched_count} partidas enriquecidas com as novas estatísticas da GC.")
     return enriched_count
 
+
 if __name__ == "__main__":
-    lim = int(sys.argv[1]) if len(sys.argv) > 1 else None
-    enrich_gc_matches(limit=lim, verbose=True)
+    args = sys.argv[1:]
+    refresh = "--refresh-incomplete" in args
+    num_args = [a for a in args if a.isdigit()]
+    lim = int(num_args[0]) if num_args else None
+    enrich_gc_matches(limit=lim, verbose=True, refresh_incomplete=refresh)

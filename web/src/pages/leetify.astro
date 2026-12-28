@@ -6,6 +6,7 @@ import leetifyData from '../data/leetify.json';
 const initialPlatform = 'TODOS';
 const initialMonth = 'ALL';
 const slices = leetifyData.slices as Record<string, Array<Record<string, any>>>;
+const profiles = ((leetifyData as any).profiles ?? []) as Array<Record<string, any>>;
 const rows = slices[`${initialPlatform}::${initialMonth}`] ?? [];
 const initialMonths = (leetifyData.monthsByPlatform as Record<string, string[]>)[initialPlatform] ?? [];
 
@@ -130,6 +131,48 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       </article>
     </section>
 
+    {profiles.length > 0 && (
+      <section class="surface-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Patentes & Ratings Oficiais Leetify</h2>
+            <p class="card-subtitle">Dados consolidados de /v3/profile (Premier, FACEIT, Aim/Positioning/Utility e Opening CT/TR)</p>
+          </div>
+          <span class="pill pill-emerald">{profiles.length} perfis</span>
+        </div>
+        <div class="table-wrap">
+          <table class="squad-table">
+            <thead>
+              <tr>
+                <th>Jogador</th>
+                <th class="num">Premier</th>
+                <th class="num">FACEIT</th>
+                <th class="num">Aim</th>
+                <th class="num">Pos.</th>
+                <th class="num">Utility</th>
+                <th class="num">CT Open%</th>
+                <th class="num">TR Open%</th>
+              </tr>
+            </thead>
+            <tbody>
+              {profiles.map((pr) => (
+                <tr>
+                  <td class="player-name">{pr.nick}</td>
+                  <td class="num tabular">{Number(pr.rank_premier) > 0 ? fmtInt(pr.rank_premier) : '-'}</td>
+                  <td class="num tabular">{Number(pr.rank_faceit) > 0 ? `Lv ${pr.rank_faceit} (${fmtInt(pr.rank_faceit_elo)})` : '-'}</td>
+                  <td class="num tabular">{fmtDec(pr.rating_aim, 1)}</td>
+                  <td class="num tabular">{fmtDec(pr.rating_positioning, 1)}</td>
+                  <td class="num tabular">{fmtDec(pr.rating_utility, 1)}</td>
+                  <td class="num tabular">{fmtDec(pr.stat_ct_opening_duel, 1)}%</td>
+                  <td class="num tabular">{fmtDec(pr.stat_t_opening_duel, 1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )}
+
     <section class="surface-card">
       <div class="card-header">
         <div>
@@ -151,6 +194,12 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
               <th class="num" data-sort="avg_preaim">Preaim</th>
               <th class="num" data-sort="avg_counter_strafe">Counter-Strafe</th>
               <th class="num" data-sort="avg_spray_accuracy">Spray</th>
+              <th class="num" data-sort="avg_accuracy_spotted">Spotted%</th>
+              <th class="num" data-sort="avg_accuracy_head">Head%</th>
+              <th class="num" data-sort="avg_survival_pct">Sobrev.%</th>
+              <th class="num" data-sort="avg_flash_leading_to_kill">Flash→Kill</th>
+              <th class="num" data-sort="avg_flash_hit_friend">Team Flash</th>
+              <th class="num" data-sort="avg_he_friends_damage">Team HE</th>
               <th class="num" data-sort="avg_utility_waste">Util Waste</th>
             </tr>
           </thead>
@@ -166,6 +215,12 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
                 <td class="num tabular">{fmtDec(p.avg_preaim, 1)}°</td>
                 <td class="num tabular">{fmtDec(p.avg_counter_strafe, 1)}%</td>
                 <td class="num tabular">{fmtDec(p.avg_spray_accuracy, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_accuracy_spotted, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_accuracy_head, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_survival_pct, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_flash_leading_to_kill, 2)}</td>
+                <td class="num tabular">{fmtDec(p.avg_flash_hit_friend, 1)}</td>
+                <td class="num tabular">{fmtDec(p.avg_he_friends_damage, 1)}</td>
                 <td class="num tabular">${fmtInt(p.avg_utility_waste)}</td>
               </tr>
             ))}
@@ -231,6 +286,12 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
           { text: `${fmtDec(p.avg_preaim, 1)}°`, cls: 'num tabular' },
           { text: `${fmtDec(p.avg_counter_strafe, 1)}%`, cls: 'num tabular' },
           { text: `${fmtDec(p.avg_spray_accuracy, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_accuracy_spotted, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_accuracy_head, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_survival_pct, 1)}%`, cls: 'num tabular' },
+          { text: fmtDec(p.avg_flash_leading_to_kill, 2), cls: 'num tabular' },
+          { text: fmtDec(p.avg_flash_hit_friend, 1), cls: 'num tabular' },
+          { text: fmtDec(p.avg_he_friends_damage, 1), cls: 'num tabular' },
           { text: `$${fmtInt(p.avg_utility_waste)}`, cls: 'num tabular' },
         ];
         for (const c of cells) {

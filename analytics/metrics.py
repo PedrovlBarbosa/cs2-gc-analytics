@@ -279,6 +279,28 @@ def calculate_hitbox_distribution(
             True,
         )
 
+    real_hit_cols = {"total_hit_head", "total_hit_chest", "total_hit_stomach", "total_hit_arms", "total_hit_legs"}
+    if gc_advanced_df is not None and not gc_advanced_df.empty and real_hit_cols.issubset(gc_advanced_df.columns):
+        subset = gc_advanced_df[gc_advanced_df["nick"] == pnick] if pnick and "nick" in gc_advanced_df.columns else gc_advanced_df
+        if not subset.empty:
+            rh = _safe_int(subset["total_hit_head"].sum())
+            rc = _safe_int(subset["total_hit_chest"].sum())
+            rs = _safe_int(subset["total_hit_stomach"].sum())
+            ra = _safe_int(subset["total_hit_arms"].sum())
+            rl = _safe_int(subset["total_hit_legs"].sum())
+            r_body = rc + rs + ra + rl
+            r_tot = rh + r_body
+            if r_tot > 0 and r_body > 0:
+                return (
+                    round(rh / r_tot * 100, 1),
+                    round(rc / r_tot * 100, 1),
+                    round(rs / r_tot * 100, 1),
+                    round(ra / r_tot * 100, 1),
+                    round(rl / r_tot * 100, 1),
+                    r_tot,
+                    True,
+                )
+
     head_pct: Optional[float] = None
     if gc_advanced_df is not None and not gc_advanced_df.empty and "avg_head_acc" in gc_advanced_df.columns:
         if pnick:

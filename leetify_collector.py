@@ -423,7 +423,14 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
                 if not force_all and (m_id in known_ids or str(m_id) in known_ids):
                     if finished_at:
                         backfill_match_played_at(m_id, finished_at, db_path=db_path)
-                    # Pula partida Steam já salva, mas continua para enriquecer partidas GC seguintes
+                    if (
+                        parsed_telemetry.get("accuracy_enemy_spotted", 0.0) > 0.0
+                        or parsed_telemetry.get("rounds_survived_pct", 0.0) > 0.0
+                    ):
+                        steam_payload = {**parsed_telemetry, "played_at": finished_at}
+                        if enrich_gc_match_telemetry(m_id, pid, steam_payload, db_path=db_path):
+                            player_enriched += 1
+                    # Pula partida Steam já salva, mas continua para enriquecer partidas seguintes
                     continue
 
                 if ds == 'matchmaking':

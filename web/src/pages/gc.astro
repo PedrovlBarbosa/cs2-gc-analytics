@@ -14,10 +14,31 @@ const topGc = topBy(rows, 'avg_gc_rating');
 const topEntry = topBy(rows, 'entry_success_rate');
 const topClutch = topBy(rows, 'clutch_win_rate');
 const topUtil = topBy(rows, 'avg_util_damage');
+const topSolo = topBy(rows, 'total_solo_kills');
+const topConv = topBy(rows, 'opening_conversion_rate');
 
 const gcSorted = [...rows].sort((a, b) => Number(b.avg_gc_rating || 0) - Number(a.avg_gc_rating || 0));
+const soloSorted = [...rows].sort((a, b) => Number(b.avg_solo_isolated_t || 0) - Number(a.avg_solo_isolated_t || 0));
 const entrySorted = [...rows].sort((a, b) => Number(b.entry_success_rate || 0) - Number(a.entry_success_rate || 0));
 const maxGc = Math.max(1.5, ...gcSorted.map((p) => Number(p.avg_gc_rating || 0)));
+
+const ARCH_LABELS: Record<string, string> = {
+  mvp: 'MVP',
+  fearless: 'Destemido',
+  pistol_king: 'Rei do Pistol',
+  clutch_king: 'Rei do Clutch',
+  entry_king: 'Entry',
+  support: 'Suporte',
+  sniper: 'Sniper',
+  lurker: 'Lurker',
+  trader: 'Trader',
+  wall: 'Muralha',
+  carry: 'Carry',
+  fragger: 'Fragger',
+  survivor: 'Sobrevivente',
+  flash_master: 'Flash',
+};
+const fmtArch = (k: string) => (k ? (ARCH_LABELS[k] ?? k.replaceAll('_', ' ')) : '-');
 
 const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
 const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
@@ -30,7 +51,7 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       <div>
         <div class="hero-kicker">CS2 Discordial • Aba 3</div>
         <h1 class="hero-title">Novas Estatísticas GC</h1>
-        <p class="hero-subtitle">Entries, Trades, Clutches, Utilitárias, Head Accuracy e Round Swing da Gamers Club.</p>
+        <p class="hero-subtitle">Entries CT/TR, Trades, Clutches, Solo/Lurk, Perfil 7 Pilares, Arquétipos, Utilitárias e Round Swing.</p>
       </div>
       <div class="hero-actions">
         <span class="pill pill-orange" id="gc-pill-period">Todo o Histórico Consolidado</span>
@@ -69,6 +90,16 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
         <div class="metric-top"><span class="metric-label">Mais Dano Utilitária</span><span class="metric-badge">UTIL</span></div>
         <div class="metric-value" id="gc-hl-util-nick">{topUtil?.nick ?? '-'}</div>
         <div class="metric-sub tabular" id="gc-hl-util-sub">{topUtil ? `${fmtDec(topUtil.avg_util_damage, 1)} dmg/j` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top"><span class="metric-label">Rei do Solo/Lurk</span><span class="metric-badge">SOLO</span></div>
+        <div class="metric-value" id="gc-hl-solo-nick">{topSolo?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-solo-sub">{topSolo ? `${fmtInt(topSolo.total_solo_kills)} solo kills` : '-'}</div>
+      </article>
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top"><span class="metric-label">Conv. Pós-Entry</span><span class="metric-badge">IMPACT</span></div>
+        <div class="metric-value" id="gc-hl-conv-nick">{topConv?.nick ?? '-'}</div>
+        <div class="metric-sub tabular" id="gc-hl-conv-sub">{topConv ? `${fmtDec(topConv.opening_conversion_rate, 1)}%` : '-'}</div>
       </article>
     </section>
 
@@ -117,6 +148,26 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
     <section class="surface-card">
       <div class="card-header">
         <div>
+          <h2 class="card-title">Isolamento Solo TR (%)</h2>
+          <p class="card-subtitle">Percentual do round jogando isolado no lado atacante</p>
+        </div>
+      </div>
+      <div class="hbar-list" id="gc-bars-solo">
+        {soloSorted.map((p) => (
+          <div class="hbar-row">
+            <span class="hbar-name">{p.nick}</span>
+            <div class="progress-track">
+              <div class="progress-fill" style={`width:${Math.min(100, Number(p.avg_solo_isolated_t || 0))}%;background:#38bdf8;`}></div>
+            </div>
+            <span class="hbar-val tabular">{fmtDec(p.avg_solo_isolated_t, 1)}%</span>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="surface-card">
+      <div class="card-header">
+        <div>
           <h2 class="card-title">Tabela Completa GC Avançado</h2>
           <p class="card-subtitle">Clique nos cabeçalhos para ordenar</p>
         </div>
@@ -127,28 +178,38 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
           <thead>
             <tr>
               <th data-sort="nick">Jogador</th>
+              <th data-sort="top_archetype_key">Arquétipo</th>
               <th class="num" data-sort="analyzed_matches">Jogos</th>
               <th class="num" data-sort="avg_gc_rating">GC Rating ↓</th>
               <th class="num" data-sort="avg_round_swing">Swing</th>
               <th class="num" data-sort="entry_success_rate">Entry%</th>
+              <th class="num" data-sort="opening_conversion_rate">Conv.%</th>
               <th class="num" data-sort="avg_trade_rate">Trade%</th>
               <th class="num" data-sort="clutch_win_rate">Clutch%</th>
+              <th class="num" data-sort="avg_solo_isolated_t">Solo TR%</th>
               <th class="num" data-sort="avg_util_damage">Util Dmg</th>
+              <th class="num" data-sort="avg_allies_flashed_per_match">Aliad. Ceg.</th>
               <th class="num" data-sort="avg_head_acc">Head Acc%</th>
+              <th class="num" data-sort="total_2k">2K/3K/4K/5K</th>
             </tr>
           </thead>
           <tbody id="gc-tbody">
             {rows.map((p) => (
               <tr>
                 <td class="player-name">{p.nick}</td>
+                <td>{fmtArch(p.top_archetype_key)}</td>
                 <td class="num tabular">{fmtInt(p.analyzed_matches)}</td>
                 <td class="num tabular">{fmtDec(p.avg_gc_rating, 2)}</td>
                 <td class="num tabular">{fmtDec(p.avg_round_swing, 2)}%</td>
                 <td class="num tabular">{fmtDec(p.entry_success_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.opening_conversion_rate, 1)}%</td>
                 <td class="num tabular">{fmtDec(p.avg_trade_rate, 1)}%</td>
                 <td class="num tabular">{fmtDec(p.clutch_win_rate, 1)}%</td>
+                <td class="num tabular">{fmtDec(p.avg_solo_isolated_t, 1)}%</td>
                 <td class="num tabular">{fmtDec(p.avg_util_damage, 1)}</td>
+                <td class="num tabular">{fmtDec(p.avg_allies_flashed_per_match, 1)}</td>
                 <td class="num tabular">{fmtDec(p.avg_head_acc, 1)}%</td>
+                <td class="num tabular">{fmtInt(p.total_2k)}/{fmtInt(p.total_3k)}/{fmtInt(p.total_4k)}/{fmtInt(p.total_5k)}</td>
               </tr>
             ))}
           </tbody>
@@ -198,12 +259,30 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       }
     }
 
+    const ARCH_LABELS = {
+      mvp: 'MVP',
+      fearless: 'Destemido',
+      pistol_king: 'Rei do Pistol',
+      clutch_king: 'Rei do Clutch',
+      entry_king: 'Entry',
+      support: 'Suporte',
+      sniper: 'Sniper',
+      lurker: 'Lurker',
+      trader: 'Trader',
+      wall: 'Muralha',
+      carry: 'Carry',
+      fragger: 'Fragger',
+      survivor: 'Sobrevivente',
+      flash_master: 'Flash',
+    };
+    const fmtArch = (k) => (k ? (ARCH_LABELS[k] || String(k).replaceAll('_', ' ')) : '-');
+
     function renderTable(rows) {
       const tbody = document.getElementById('gc-tbody');
       if (!tbody) return;
       const sorted = [...rows].sort((a, b) => {
-        if (state.sortKey === 'nick') {
-          const cmp = String(a.nick || '').localeCompare(String(b.nick || ''), 'pt-BR');
+        if (state.sortKey === 'nick' || state.sortKey === 'top_archetype_key') {
+          const cmp = String(a[state.sortKey] || '').localeCompare(String(b[state.sortKey] || ''), 'pt-BR');
           return state.sortDir === 'asc' ? cmp : -cmp;
         }
         const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
@@ -214,14 +293,19 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
         const tr = document.createElement('tr');
         const cells = [
           { text: String(p.nick || ''), cls: 'player-name' },
+          { text: fmtArch(p.top_archetype_key), cls: '' },
           { text: fmtInt(p.analyzed_matches), cls: 'num tabular' },
           { text: fmtDec(p.avg_gc_rating, 2), cls: 'num tabular' },
           { text: `${fmtDec(p.avg_round_swing, 2)}%`, cls: 'num tabular' },
           { text: `${fmtDec(p.entry_success_rate, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.opening_conversion_rate, 1)}%`, cls: 'num tabular' },
           { text: `${fmtDec(p.avg_trade_rate, 1)}%`, cls: 'num tabular' },
           { text: `${fmtDec(p.clutch_win_rate, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtDec(p.avg_solo_isolated_t, 1)}%`, cls: 'num tabular' },
           { text: fmtDec(p.avg_util_damage, 1), cls: 'num tabular' },
+          { text: fmtDec(p.avg_allies_flashed_per_match, 1), cls: 'num tabular' },
           { text: `${fmtDec(p.avg_head_acc, 1)}%`, cls: 'num tabular' },
+          { text: `${fmtInt(p.total_2k)}/${fmtInt(p.total_3k)}/${fmtInt(p.total_4k)}/${fmtInt(p.total_5k)}`, cls: 'num tabular' },
         ];
         for (const c of cells) {
           const td = document.createElement('td');
@@ -244,6 +328,8 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       const tEn = top('entry_success_rate');
       const tCl = top('clutch_win_rate');
       const tUt = top('avg_util_damage');
+      const tSo = top('total_solo_kills');
+      const tCv = top('opening_conversion_rate');
       setText('gc-hl-rating-nick', tGc ? tGc.nick : '-');
       setText('gc-hl-rating-sub', tGc ? `${fmtDec(tGc.avg_gc_rating, 2)} Rating` : '-');
       setText('gc-hl-entry-nick', tEn ? tEn.nick : '-');
@@ -252,9 +338,14 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       setText('gc-hl-clutch-sub', tCl ? `${fmtDec(tCl.clutch_win_rate, 1)}%` : '-');
       setText('gc-hl-util-nick', tUt ? tUt.nick : '-');
       setText('gc-hl-util-sub', tUt ? `${fmtDec(tUt.avg_util_damage, 1)} dmg/j` : '-');
+      setText('gc-hl-solo-nick', tSo ? tSo.nick : '-');
+      setText('gc-hl-solo-sub', tSo ? `${fmtInt(tSo.total_solo_kills)} solo kills` : '-');
+      setText('gc-hl-conv-nick', tCv ? tCv.nick : '-');
+      setText('gc-hl-conv-sub', tCv ? `${fmtDec(tCv.opening_conversion_rate, 1)}%` : '-');
 
       renderBars('gc-bars-rating', rows, 'avg_gc_rating', '#f97316', 2, 1.5);
       renderBars('gc-bars-entry', rows, 'entry_success_rate', '#a855f7', 1, 100, '%');
+      renderBars('gc-bars-solo', rows, 'avg_solo_isolated_t', '#38bdf8', 1, 100, '%');
       renderTable(rows);
 
       const url = new URL(window.location.href);

@@ -169,6 +169,24 @@ const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
       }
     }
 
+    const MATCH_ARCH_LABELS = {
+      solid_win: 'Vitória Sólida',
+      close_game: 'Jogo Equilibrado',
+      carried: 'Partida Carregada',
+      comeback: 'Virada Épica',
+      stomp: 'Atropelo',
+      overtime: 'Prorrogação',
+    };
+
+    const INSIGHT_LABELS = {
+      biggest_rivalry: 'Maior Rivalidade',
+      against_all_odds: 'Contra Tudo',
+      match_points_saved: 'Match Points Salvos',
+      cheapest_round: 'Eco Milagroso',
+      star_duel: 'Duelo das Estrelas',
+      match_clutch: 'Clutch da Partida',
+    };
+
     function createScoreboardRow(match) {
       const tr = document.createElement('tr');
       tr.className = 'match-scoreboard-row';
@@ -176,6 +194,35 @@ const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
       td.colSpan = 6;
       const box = document.createElement('div');
       box.className = 'scoreboard-box';
+
+      if (match.match_archetype || (Array.isArray(match.insights) && match.insights.length > 0)) {
+        const metaBar = document.createElement('div');
+        metaBar.style.display = 'flex';
+        metaBar.style.flexWrap = 'wrap';
+        metaBar.style.gap = '8px';
+        metaBar.style.marginBottom = '10px';
+        if (match.match_archetype) {
+          const pill = document.createElement('span');
+          pill.className = 'pill pill-emerald';
+          pill.textContent = MATCH_ARCH_LABELS[match.match_archetype] || String(match.match_archetype).replaceAll('_', ' ');
+          metaBar.appendChild(pill);
+        }
+        if (Number(match.pistol_wins_a || 0) > 0 || Number(match.pistol_wins_b || 0) > 0) {
+          const pPill = document.createElement('span');
+          pPill.className = 'pill pill-sky';
+          pPill.textContent = `Pistols: ${match.pistol_wins_a || 0} x ${match.pistol_wins_b || 0}`;
+          metaBar.appendChild(pPill);
+        }
+        for (const ins of (match.insights || []).slice(0, 3)) {
+          const ip = document.createElement('span');
+          ip.className = 'pill';
+          const lbl = INSIGHT_LABELS[ins.key] || String(ins.key || 'Insight').replaceAll('_', ' ');
+          const rd = ins.params && ins.params.round ? ` • R${ins.params.round}` : '';
+          ip.textContent = `${lbl}${rd}`;
+          metaBar.appendChild(ip);
+        }
+        box.appendChild(metaBar);
+      }
 
       const tbl = document.createElement('table');
       tbl.className = 'squad-table';
