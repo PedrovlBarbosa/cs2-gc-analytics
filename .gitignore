@@ -5,6 +5,10 @@ config.json
 __pycache__/
 *.pyc
 
+# Arquivos temporarios do SQLite (WAL)
+gc_stats.db-wal
+gc_stats.db-shm
+
 # Arquivos de log e testes
 *.log
 

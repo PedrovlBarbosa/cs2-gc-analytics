@@ -1,8 +1,66 @@
+import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 import pandas as pd
 from typing import List, Dict, Any, Optional
 
 DB_PATH = "gc_stats.db"
+BRT_TZ = timezone(timedelta(hours=-3))
+
+
+def normalize_iso_timestamp_to_utc(raw: Optional[str]) -> str:
+    """Normalize an ISO-8601 timestamp string to UTC 'YYYY-MM-DDTHH:MM:SSZ'."""
+    if not raw or not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    if not text:
+        return ""
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+
+
+def parse_gc_timestamp_to_utc(lobby_data: Optional[Dict[str, Any]]) -> str:
+    """Parse Gamers Club lobby timestamp (BRT, UTC-3) into UTC ISO-8601."""
+    if not isinstance(lobby_data, dict):
+        return ""
+
+    jogos = lobby_data.get("jogos")
+    if isinstance(jogos, dict):
+        raw_updated = jogos.get("updated_at")
+        if isinstance(raw_updated, str) and raw_updated.strip():
+            try:
+                dt = datetime.strptime(raw_updated.strip(), "%Y-%m-%d %H:%M:%S")
+                return dt.replace(tzinfo=BRT_TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                pass
+
+    raw_data = lobby_data.get("data")
+    if isinstance(raw_data, str) and raw_data.strip():
+        for fmt in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M"):
+            try:
+                dt = datetime.strptime(raw_data.strip(), fmt)
+                return dt.replace(tzinfo=BRT_TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                continue
+
+    return ""
+
+
+def checkpoint_db(db_path: str = DB_PATH) -> None:
+    """Flush SQLite WAL changes back into the main database file."""
+    conn = get_connection(db_path)
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        conn.commit()
+    finally:
+        conn.close()
 
 CORE_PLAYERS = [
     'KrannDy', 'Aquarista', 'Art', 'Cherki', 'Death', 'Kinha', 'mch',
@@ -97,9 +155,70 @@ def init_db(db_path: str = DB_PATH):
         flash_duration_avg REAL DEFAULT 0.0,
         he_damage_avg REAL DEFAULT 0.0,
         utility_on_death_avg REAL DEFAULT 0.0,
+        played_at TEXT DEFAULT '',
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (match_id, player_id),
         FOREIGN KEY (player_id) REFERENCES players (player_id)
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS gc_match_insights (
+        match_id TEXT PRIMARY KEY,
+        match_archetype_key TEXT DEFAULT '',
+        match_archetype_params TEXT DEFAULT '{}',
+        insights_json TEXT DEFAULT '[]',
+        rounds_count INTEGER DEFAULT 0,
+        pistol_wins_a INTEGER DEFAULT 0,
+        pistol_wins_b INTEGER DEFAULT 0,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS leetify_profiles (
+        player_id INTEGER PRIMARY KEY,
+        steam_id TEXT NOT NULL,
+        privacy_mode TEXT DEFAULT '',
+        winrate REAL DEFAULT 0.0,
+        total_matches INTEGER DEFAULT 0,
+        first_match_date TEXT DEFAULT '',
+        rank_leetify REAL DEFAULT 0.0,
+        rank_premier INTEGER DEFAULT 0,
+        rank_faceit INTEGER DEFAULT 0,
+        rank_faceit_elo INTEGER DEFAULT 0,
+        rank_wingman INTEGER DEFAULT 0,
+        rank_renown INTEGER DEFAULT 0,
+        competitive_ranks_json TEXT DEFAULT '[]',
+        rating_aim REAL DEFAULT 0.0,
+        rating_positioning REAL DEFAULT 0.0,
+        rating_utility REAL DEFAULT 0.0,
+        rating_clutch REAL DEFAULT 0.0,
+        rating_opening REAL DEFAULT 0.0,
+        rating_ct_leetify REAL DEFAULT 0.0,
+        rating_t_leetify REAL DEFAULT 0.0,
+        stat_accuracy_enemy_spotted REAL DEFAULT 0.0,
+        stat_accuracy_head REAL DEFAULT 0.0,
+        stat_counter_strafe REAL DEFAULT 0.0,
+        stat_ct_opening_aggression REAL DEFAULT 0.0,
+        stat_ct_opening_duel REAL DEFAULT 0.0,
+        stat_t_opening_aggression REAL DEFAULT 0.0,
+        stat_t_opening_duel REAL DEFAULT 0.0,
+        stat_flash_foe_avg_duration REAL DEFAULT 0.0,
+        stat_flash_foe_per_flash REAL DEFAULT 0.0,
+        stat_flash_friend_per_flash REAL DEFAULT 0.0,
+        stat_flash_leading_to_kill REAL DEFAULT 0.0,
+        stat_flash_thrown REAL DEFAULT 0.0,
+        stat_he_foes_damage_avg REAL DEFAULT 0.0,
+        stat_he_friends_damage_avg REAL DEFAULT 0.0,
+        stat_preaim REAL DEFAULT 0.0,
+        stat_reaction_time_ms REAL DEFAULT 0.0,
+        stat_spray_accuracy REAL DEFAULT 0.0,
+        stat_trade_kills_pct REAL DEFAULT 0.0,
+        stat_traded_deaths_pct REAL DEFAULT 0.0,
+        stat_trade_opp_per_round REAL DEFAULT 0.0,
+        stat_utility_on_death_avg REAL DEFAULT 0.0,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
 
@@ -154,6 +273,52 @@ def init_db(db_path: str = DB_PATH):
     )
     """)
 
+    new_gc_col_migrations = {
+        "solo_isolated_t": "REAL DEFAULT 0.0",
+        "solo_isolated_ct": "REAL DEFAULT 0.0",
+        "solo_kills": "INTEGER DEFAULT 0",
+        "solo_kills_per_round": "REAL DEFAULT 0.0",
+        "profile_opening": "REAL DEFAULT 0.0",
+        "profile_trading": "REAL DEFAULT 0.0",
+        "profile_closing": "REAL DEFAULT 0.0",
+        "profile_sniping": "REAL DEFAULT 0.0",
+        "profile_utility": "REAL DEFAULT 0.0",
+        "profile_fragging": "REAL DEFAULT 0.0",
+        "profile_solo": "REAL DEFAULT 0.0",
+        "archetype_key": "TEXT DEFAULT ''",
+        "archetype_tier": "TEXT DEFAULT ''",
+        "archetype_value": "REAL DEFAULT 0.0",
+        "entry_won_ct": "INTEGER DEFAULT 0",
+        "entry_total_ct": "INTEGER DEFAULT 0",
+        "entry_won_t": "INTEGER DEFAULT 0",
+        "entry_total_t": "INTEGER DEFAULT 0",
+        "rounds_won_after_opening": "INTEGER DEFAULT 0",
+        "opening_deaths": "INTEGER DEFAULT 0",
+        "untraded_deaths": "INTEGER DEFAULT 0",
+        "trades_ct": "INTEGER DEFAULT 0",
+        "trades_t": "INTEGER DEFAULT 0",
+        "allies_flashed": "INTEGER DEFAULT 0",
+        "flashes_thrown": "INTEGER DEFAULT 0",
+        "smokes_thrown": "INTEGER DEFAULT 0",
+        "aim_shots": "INTEGER DEFAULT 0",
+        "hit_head": "INTEGER DEFAULT 0",
+        "hit_chest": "INTEGER DEFAULT 0",
+        "hit_stomach": "INTEGER DEFAULT 0",
+        "hit_arms": "INTEGER DEFAULT 0",
+        "hit_legs": "INTEGER DEFAULT 0",
+        "rounds_played": "INTEGER DEFAULT 0",
+        "rounds_survived": "INTEGER DEFAULT 0",
+        "multi_2k": "INTEGER DEFAULT 0",
+        "multi_3k": "INTEGER DEFAULT 0",
+        "multi_4k": "INTEGER DEFAULT 0",
+        "multi_5k": "INTEGER DEFAULT 0",
+    }
+    cursor.execute("PRAGMA table_info(gc_match_scoreboard)")
+    existing_sb_cols = {row[1] for row in cursor.fetchall()}
+    for col, c_type in new_gc_col_migrations.items():
+        if col not in existing_sb_cols:
+            cursor.execute(f"ALTER TABLE gc_match_scoreboard ADD COLUMN {col} {c_type}")
+
     cursor.execute("PRAGMA table_info(matches)")
     existing_match_cols = {row[1] for row in cursor.fetchall()}
     match_migrations = {
@@ -198,7 +363,32 @@ def init_db(db_path: str = DB_PATH):
         "aim_kpr": "REAL DEFAULT 0.0",
         "main_weapon": "TEXT DEFAULT ''",
         "gc_rating": "REAL DEFAULT 0.0",
-        "round_swing": "REAL DEFAULT 0.0"
+        "round_swing": "REAL DEFAULT 0.0",
+        "played_at": "TEXT DEFAULT ''",
+        # Campos expandidos da GC (solo, perfil 7 pilares, arquétipos, hitboxes reais, multi-kills)
+        **new_gc_col_migrations,
+        # Campos expandidos do Leetify PlayerStats
+        "accuracy_enemy_spotted": "REAL DEFAULT 0.0",
+        "accuracy_head": "REAL DEFAULT 0.0",
+        "accuracy_general": "REAL DEFAULT 0.0",
+        "flash_leading_to_kill": "INTEGER DEFAULT 0",
+        "flash_hit_foe": "INTEGER DEFAULT 0",
+        "flash_hit_friend": "INTEGER DEFAULT 0",
+        "flash_thrown_leetify": "INTEGER DEFAULT 0",
+        "flash_assist_leetify": "INTEGER DEFAULT 0",
+        "he_friends_damage_avg": "REAL DEFAULT 0.0",
+        "he_thrown_leetify": "INTEGER DEFAULT 0",
+        "molotov_thrown_leetify": "INTEGER DEFAULT 0",
+        "smoke_thrown_leetify": "INTEGER DEFAULT 0",
+        "rounds_survived_pct": "REAL DEFAULT 0.0",
+        "trade_kill_opp_per_round": "REAL DEFAULT 0.0",
+        "trade_kill_attempts_pct": "REAL DEFAULT 0.0",
+        "traded_death_attempts_pct": "REAL DEFAULT 0.0",
+        "mvps": "INTEGER DEFAULT 0",
+        "leetify_2k": "INTEGER DEFAULT 0",
+        "leetify_3k": "INTEGER DEFAULT 0",
+        "leetify_4k": "INTEGER DEFAULT 0",
+        "leetify_5k": "INTEGER DEFAULT 0",
     }
     for col, c_type in match_migrations.items():
         if col not in existing_match_cols:
@@ -226,6 +416,7 @@ def init_db(db_path: str = DB_PATH):
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_matches_platform ON matches(platform);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_monthly_stats_plat_month ON monthly_stats(platform, month);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_gc_scoreboard_mid ON gc_match_scoreboard(match_id);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_matches_month_played_at ON matches(month, played_at);")
 
     conn.commit()
     conn.close()
@@ -337,9 +528,16 @@ def save_monthly_stats(stats: Dict[str, Any], db_path: str = DB_PATH):
 def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
     if not matches_list:
         return
+    valid_matches = [
+        m for m in matches_list
+        if m.get("match_id") is not None and str(m.get("match_id")).strip() not in ("", "None")
+    ]
+    if not valid_matches:
+        return
     conn = get_connection(db_path)
     cursor = conn.cursor()
-    for m in matches_list:
+    for m in valid_matches:
+        played_at = normalize_iso_timestamp_to_utc(m.get("played_at", ""))
         cursor.execute("""
         INSERT INTO matches (
             match_id, player_id, month, team_name_a, score_a,
@@ -348,9 +546,20 @@ def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
             leetify_rating, ct_leetify_rating, t_leetify_rating,
             reaction_time, preaim, spray_accuracy, counter_strafe_pct,
             trade_kill_pct, traded_death_pct, flash_duration_avg,
-            he_damage_avg, utility_on_death_avg, updated_at
+            he_damage_avg, utility_on_death_avg,
+            accuracy_enemy_spotted, accuracy_head, accuracy_general,
+            flash_leading_to_kill, flash_hit_foe, flash_hit_friend,
+            flash_thrown_leetify, flash_assist_leetify,
+            he_friends_damage_avg, he_thrown_leetify, molotov_thrown_leetify, smoke_thrown_leetify,
+            rounds_survived_pct, trade_kill_opp_per_round, trade_kill_attempts_pct, traded_death_attempts_pct,
+            mvps, leetify_2k, leetify_3k, leetify_4k, leetify_5k,
+            played_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, CURRENT_TIMESTAMP
+        )
         ON CONFLICT(match_id, player_id) DO UPDATE SET
             month = excluded.month,
             team_name_a = excluded.team_name_a,
@@ -379,6 +588,28 @@ def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
             flash_duration_avg = CASE WHEN excluded.flash_duration_avg > 0.0 THEN excluded.flash_duration_avg ELSE matches.flash_duration_avg END,
             he_damage_avg = CASE WHEN excluded.he_damage_avg > 0.0 THEN excluded.he_damage_avg ELSE matches.he_damage_avg END,
             utility_on_death_avg = CASE WHEN excluded.utility_on_death_avg > 0.0 THEN excluded.utility_on_death_avg ELSE matches.utility_on_death_avg END,
+            accuracy_enemy_spotted = CASE WHEN excluded.accuracy_enemy_spotted > 0.0 THEN excluded.accuracy_enemy_spotted ELSE matches.accuracy_enemy_spotted END,
+            accuracy_head = CASE WHEN excluded.accuracy_head > 0.0 THEN excluded.accuracy_head ELSE matches.accuracy_head END,
+            accuracy_general = CASE WHEN excluded.accuracy_general > 0.0 THEN excluded.accuracy_general ELSE matches.accuracy_general END,
+            flash_leading_to_kill = CASE WHEN excluded.flash_leading_to_kill > 0 THEN excluded.flash_leading_to_kill ELSE matches.flash_leading_to_kill END,
+            flash_hit_foe = CASE WHEN excluded.flash_hit_foe > 0 THEN excluded.flash_hit_foe ELSE matches.flash_hit_foe END,
+            flash_hit_friend = CASE WHEN excluded.flash_hit_friend > 0 THEN excluded.flash_hit_friend ELSE matches.flash_hit_friend END,
+            flash_thrown_leetify = CASE WHEN excluded.flash_thrown_leetify > 0 THEN excluded.flash_thrown_leetify ELSE matches.flash_thrown_leetify END,
+            flash_assist_leetify = CASE WHEN excluded.flash_assist_leetify > 0 THEN excluded.flash_assist_leetify ELSE matches.flash_assist_leetify END,
+            he_friends_damage_avg = CASE WHEN excluded.he_friends_damage_avg > 0.0 THEN excluded.he_friends_damage_avg ELSE matches.he_friends_damage_avg END,
+            he_thrown_leetify = CASE WHEN excluded.he_thrown_leetify > 0 THEN excluded.he_thrown_leetify ELSE matches.he_thrown_leetify END,
+            molotov_thrown_leetify = CASE WHEN excluded.molotov_thrown_leetify > 0 THEN excluded.molotov_thrown_leetify ELSE matches.molotov_thrown_leetify END,
+            smoke_thrown_leetify = CASE WHEN excluded.smoke_thrown_leetify > 0 THEN excluded.smoke_thrown_leetify ELSE matches.smoke_thrown_leetify END,
+            rounds_survived_pct = CASE WHEN excluded.rounds_survived_pct > 0.0 THEN excluded.rounds_survived_pct ELSE matches.rounds_survived_pct END,
+            trade_kill_opp_per_round = CASE WHEN excluded.trade_kill_opp_per_round > 0.0 THEN excluded.trade_kill_opp_per_round ELSE matches.trade_kill_opp_per_round END,
+            trade_kill_attempts_pct = CASE WHEN excluded.trade_kill_attempts_pct > 0.0 THEN excluded.trade_kill_attempts_pct ELSE matches.trade_kill_attempts_pct END,
+            traded_death_attempts_pct = CASE WHEN excluded.traded_death_attempts_pct > 0.0 THEN excluded.traded_death_attempts_pct ELSE matches.traded_death_attempts_pct END,
+            mvps = CASE WHEN excluded.mvps > 0 THEN excluded.mvps ELSE matches.mvps END,
+            leetify_2k = CASE WHEN excluded.leetify_2k > 0 THEN excluded.leetify_2k ELSE matches.leetify_2k END,
+            leetify_3k = CASE WHEN excluded.leetify_3k > 0 THEN excluded.leetify_3k ELSE matches.leetify_3k END,
+            leetify_4k = CASE WHEN excluded.leetify_4k > 0 THEN excluded.leetify_4k ELSE matches.leetify_4k END,
+            leetify_5k = CASE WHEN excluded.leetify_5k > 0 THEN excluded.leetify_5k ELSE matches.leetify_5k END,
+            played_at = CASE WHEN excluded.played_at != '' THEN excluded.played_at ELSE matches.played_at END,
             updated_at = CURRENT_TIMESTAMP
         """, (
             str(m["match_id"]),
@@ -409,59 +640,184 @@ def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
             m.get("traded_death_pct", 0.0),
             m.get("flash_duration_avg", 0.0),
             m.get("he_damage_avg", 0.0),
-            m.get("utility_on_death_avg", 0.0)
+            m.get("utility_on_death_avg", 0.0),
+            m.get("accuracy_enemy_spotted", 0.0),
+            m.get("accuracy_head", 0.0),
+            m.get("accuracy_general", 0.0),
+            m.get("flash_leading_to_kill", 0),
+            m.get("flash_hit_foe", 0),
+            m.get("flash_hit_friend", 0),
+            m.get("flash_thrown_leetify", 0),
+            m.get("flash_assist_leetify", 0),
+            m.get("he_friends_damage_avg", 0.0),
+            m.get("he_thrown_leetify", 0),
+            m.get("molotov_thrown_leetify", 0),
+            m.get("smoke_thrown_leetify", 0),
+            m.get("rounds_survived_pct", 0.0),
+            m.get("trade_kill_opp_per_round", 0.0),
+            m.get("trade_kill_attempts_pct", 0.0),
+            m.get("traded_death_attempts_pct", 0.0),
+            m.get("mvps", 0),
+            m.get("leetify_2k", 0),
+            m.get("leetify_3k", 0),
+            m.get("leetify_4k", 0),
+            m.get("leetify_5k", 0),
+            played_at
         ))
     conn.commit()
     conn.close()
 
-def enrich_gc_match_telemetry(match_id: str, player_id: int, telemetry: Dict[str, Any], db_path: str = DB_PATH):
+
+def backfill_match_played_at(match_id: str, played_at: str, db_path: str = DB_PATH) -> bool:
+    """Populate played_at for rows of match_id that do not have a timestamp yet."""
+    normalized = normalize_iso_timestamp_to_utc(played_at)
+    if not normalized or not match_id:
+        return False
+    conn = get_connection(db_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE matches SET played_at = ? WHERE match_id = ? AND (played_at IS NULL OR played_at = '')",
+            (normalized, str(match_id)),
+        )
+        changed = cursor.rowcount > 0
+        conn.commit()
+        return changed
+    finally:
+        conn.close()
+
+
+def enrich_gc_match_telemetry(match_id: str, player_id: int, telemetry: Dict[str, Any], db_path: str = DB_PATH) -> bool:
     """
     Enriquece com segurança uma partida da Gamers Club apenas com as métricas telemétricas da Leetify,
-    sem alterar em hipótese alguma o placar original (score_a/score_b), vitória/derrota (win) ou ratings da GC.
+    sem alterar o placar original (score_a/score_b), vitória/derrota (win), ratings da GC ou updated_at.
+    Retorna True somente se alguma linha do banco foi efetivamente atualizada.
     """
+    played_at = normalize_iso_timestamp_to_utc(telemetry.get("played_at", ""))
     conn = get_connection(db_path)
-    cursor = conn.cursor()
-    cursor.execute("""
-    UPDATE matches SET
-        kills = CASE WHEN ? > 0 THEN ? ELSE kills END,
-        deaths = CASE WHEN ? > 0 THEN ? ELSE deaths END,
-        adr = CASE WHEN ? > 0.0 THEN ? ELSE adr END,
-        hs_percent = CASE WHEN ? > 0.0 THEN ? ELSE hs_percent END,
-        leetify_rating = CASE WHEN ? != 0.0 THEN ? ELSE leetify_rating END,
-        ct_leetify_rating = CASE WHEN ? != 0.0 THEN ? ELSE ct_leetify_rating END,
-        t_leetify_rating = CASE WHEN ? != 0.0 THEN ? ELSE t_leetify_rating END,
-        reaction_time = CASE WHEN ? > 0.0 THEN ? ELSE reaction_time END,
-        preaim = CASE WHEN ? > 0.0 THEN ? ELSE preaim END,
-        spray_accuracy = CASE WHEN ? > 0.0 THEN ? ELSE spray_accuracy END,
-        counter_strafe_pct = CASE WHEN ? > 0.0 THEN ? ELSE counter_strafe_pct END,
-        trade_kill_pct = CASE WHEN ? > 0.0 THEN ? ELSE trade_kill_pct END,
-        traded_death_pct = CASE WHEN ? > 0.0 THEN ? ELSE traded_death_pct END,
-        flash_duration_avg = CASE WHEN ? > 0.0 THEN ? ELSE flash_duration_avg END,
-        he_damage_avg = CASE WHEN ? > 0.0 THEN ? ELSE he_damage_avg END,
-        utility_on_death_avg = CASE WHEN ? > 0.0 THEN ? ELSE utility_on_death_avg END,
-        updated_at = CURRENT_TIMESTAMP
-    WHERE match_id = ? AND player_id = ?
-    """, (
-        telemetry.get("kills", 0), telemetry.get("kills", 0),
-        telemetry.get("deaths", 0), telemetry.get("deaths", 0),
-        telemetry.get("adr", 0.0), telemetry.get("adr", 0.0),
-        telemetry.get("hs_percent", 0.0), telemetry.get("hs_percent", 0.0),
-        telemetry.get("leetify_rating", 0.0), telemetry.get("leetify_rating", 0.0),
-        telemetry.get("ct_leetify_rating", 0.0), telemetry.get("ct_leetify_rating", 0.0),
-        telemetry.get("t_leetify_rating", 0.0), telemetry.get("t_leetify_rating", 0.0),
-        telemetry.get("reaction_time", 0.0), telemetry.get("reaction_time", 0.0),
-        telemetry.get("preaim", 0.0), telemetry.get("preaim", 0.0),
-        telemetry.get("spray_accuracy", 0.0), telemetry.get("spray_accuracy", 0.0),
-        telemetry.get("counter_strafe_pct", 0.0), telemetry.get("counter_strafe_pct", 0.0),
-        telemetry.get("trade_kill_pct", 0.0), telemetry.get("trade_kill_pct", 0.0),
-        telemetry.get("traded_death_pct", 0.0), telemetry.get("traded_death_pct", 0.0),
-        telemetry.get("flash_duration_avg", 0.0), telemetry.get("flash_duration_avg", 0.0),
-        telemetry.get("he_damage_avg", 0.0), telemetry.get("he_damage_avg", 0.0),
-        telemetry.get("utility_on_death_avg", 0.0), telemetry.get("utility_on_death_avg", 0.0),
-        str(match_id), player_id
-    ))
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT reaction_time, leetify_rating, counter_strafe_pct, played_at, accuracy_enemy_spotted
+            FROM matches
+            WHERE match_id = ? AND player_id = ?
+            """,
+            (str(match_id), player_id),
+        )
+        existing = cursor.fetchone()
+        if existing is None:
+            return False
+
+        has_telemetry = (
+            float(existing[0] or 0.0) > 0.0
+            or float(existing[1] or 0.0) != 0.0
+            or float(existing[2] or 0.0) > 0.0
+        )
+        has_new_telemetry = float(existing[4] or 0.0) > 0.0
+        incoming_has_new = float(telemetry.get("accuracy_enemy_spotted", 0.0) or 0.0) > 0.0
+        existing_played_at = (existing[3] or "").strip()
+        needs_played_at = bool(played_at and not existing_played_at)
+
+        updated = False
+        if not has_telemetry or needs_played_at or (incoming_has_new and not has_new_telemetry):
+            cursor.execute("""
+            UPDATE matches SET
+                kills = CASE WHEN ? > 0 THEN ? ELSE kills END,
+                deaths = CASE WHEN ? > 0 THEN ? ELSE deaths END,
+                adr = CASE WHEN ? > 0.0 THEN ? ELSE adr END,
+                hs_percent = CASE WHEN ? > 0.0 THEN ? ELSE hs_percent END,
+                leetify_rating = CASE WHEN ? != 0.0 THEN ? ELSE leetify_rating END,
+                ct_leetify_rating = CASE WHEN ? != 0.0 THEN ? ELSE ct_leetify_rating END,
+                t_leetify_rating = CASE WHEN ? != 0.0 THEN ? ELSE t_leetify_rating END,
+                reaction_time = CASE WHEN ? > 0.0 THEN ? ELSE reaction_time END,
+                preaim = CASE WHEN ? > 0.0 THEN ? ELSE preaim END,
+                spray_accuracy = CASE WHEN ? > 0.0 THEN ? ELSE spray_accuracy END,
+                counter_strafe_pct = CASE WHEN ? > 0.0 THEN ? ELSE counter_strafe_pct END,
+                trade_kill_pct = CASE WHEN ? > 0.0 THEN ? ELSE trade_kill_pct END,
+                traded_death_pct = CASE WHEN ? > 0.0 THEN ? ELSE traded_death_pct END,
+                flash_duration_avg = CASE WHEN ? > 0.0 THEN ? ELSE flash_duration_avg END,
+                he_damage_avg = CASE WHEN ? > 0.0 THEN ? ELSE he_damage_avg END,
+                utility_on_death_avg = CASE WHEN ? > 0.0 THEN ? ELSE utility_on_death_avg END,
+                accuracy_enemy_spotted = CASE WHEN ? > 0.0 THEN ? ELSE accuracy_enemy_spotted END,
+                accuracy_head = CASE WHEN ? > 0.0 THEN ? ELSE accuracy_head END,
+                accuracy_general = CASE WHEN ? > 0.0 THEN ? ELSE accuracy_general END,
+                flash_leading_to_kill = CASE WHEN ? > 0 THEN ? ELSE flash_leading_to_kill END,
+                flash_hit_foe = CASE WHEN ? > 0 THEN ? ELSE flash_hit_foe END,
+                flash_hit_friend = CASE WHEN ? > 0 THEN ? ELSE flash_hit_friend END,
+                flash_thrown_leetify = CASE WHEN ? > 0 THEN ? ELSE flash_thrown_leetify END,
+                flash_assist_leetify = CASE WHEN ? > 0 THEN ? ELSE flash_assist_leetify END,
+                he_friends_damage_avg = CASE WHEN ? > 0.0 THEN ? ELSE he_friends_damage_avg END,
+                he_thrown_leetify = CASE WHEN ? > 0 THEN ? ELSE he_thrown_leetify END,
+                molotov_thrown_leetify = CASE WHEN ? > 0 THEN ? ELSE molotov_thrown_leetify END,
+                smoke_thrown_leetify = CASE WHEN ? > 0 THEN ? ELSE smoke_thrown_leetify END,
+                rounds_survived_pct = CASE WHEN ? > 0.0 THEN ? ELSE rounds_survived_pct END,
+                trade_kill_opp_per_round = CASE WHEN ? > 0.0 THEN ? ELSE trade_kill_opp_per_round END,
+                trade_kill_attempts_pct = CASE WHEN ? > 0.0 THEN ? ELSE trade_kill_attempts_pct END,
+                traded_death_attempts_pct = CASE WHEN ? > 0.0 THEN ? ELSE traded_death_attempts_pct END,
+                mvps = CASE WHEN ? > 0 THEN ? ELSE mvps END,
+                leetify_2k = CASE WHEN ? > 0 THEN ? ELSE leetify_2k END,
+                leetify_3k = CASE WHEN ? > 0 THEN ? ELSE leetify_3k END,
+                leetify_4k = CASE WHEN ? > 0 THEN ? ELSE leetify_4k END,
+                leetify_5k = CASE WHEN ? > 0 THEN ? ELSE leetify_5k END,
+                played_at = CASE WHEN (played_at IS NULL OR played_at = '') AND ? != '' THEN ? ELSE played_at END
+            WHERE match_id = ? AND player_id = ?
+            """, (
+                telemetry.get("kills", 0), telemetry.get("kills", 0),
+                telemetry.get("deaths", 0), telemetry.get("deaths", 0),
+                telemetry.get("adr", 0.0), telemetry.get("adr", 0.0),
+                telemetry.get("hs_percent", 0.0), telemetry.get("hs_percent", 0.0),
+                telemetry.get("leetify_rating", 0.0), telemetry.get("leetify_rating", 0.0),
+                telemetry.get("ct_leetify_rating", 0.0), telemetry.get("ct_leetify_rating", 0.0),
+                telemetry.get("t_leetify_rating", 0.0), telemetry.get("t_leetify_rating", 0.0),
+                telemetry.get("reaction_time", 0.0), telemetry.get("reaction_time", 0.0),
+                telemetry.get("preaim", 0.0), telemetry.get("preaim", 0.0),
+                telemetry.get("spray_accuracy", 0.0), telemetry.get("spray_accuracy", 0.0),
+                telemetry.get("counter_strafe_pct", 0.0), telemetry.get("counter_strafe_pct", 0.0),
+                telemetry.get("trade_kill_pct", 0.0), telemetry.get("trade_kill_pct", 0.0),
+                telemetry.get("traded_death_pct", 0.0), telemetry.get("traded_death_pct", 0.0),
+                telemetry.get("flash_duration_avg", 0.0), telemetry.get("flash_duration_avg", 0.0),
+                telemetry.get("he_damage_avg", 0.0), telemetry.get("he_damage_avg", 0.0),
+                telemetry.get("utility_on_death_avg", 0.0), telemetry.get("utility_on_death_avg", 0.0),
+                telemetry.get("accuracy_enemy_spotted", 0.0), telemetry.get("accuracy_enemy_spotted", 0.0),
+                telemetry.get("accuracy_head", 0.0), telemetry.get("accuracy_head", 0.0),
+                telemetry.get("accuracy_general", 0.0), telemetry.get("accuracy_general", 0.0),
+                telemetry.get("flash_leading_to_kill", 0), telemetry.get("flash_leading_to_kill", 0),
+                telemetry.get("flash_hit_foe", 0), telemetry.get("flash_hit_foe", 0),
+                telemetry.get("flash_hit_friend", 0), telemetry.get("flash_hit_friend", 0),
+                telemetry.get("flash_thrown_leetify", 0), telemetry.get("flash_thrown_leetify", 0),
+                telemetry.get("flash_assist_leetify", 0), telemetry.get("flash_assist_leetify", 0),
+                telemetry.get("he_friends_damage_avg", 0.0), telemetry.get("he_friends_damage_avg", 0.0),
+                telemetry.get("he_thrown_leetify", 0), telemetry.get("he_thrown_leetify", 0),
+                telemetry.get("molotov_thrown_leetify", 0), telemetry.get("molotov_thrown_leetify", 0),
+                telemetry.get("smoke_thrown_leetify", 0), telemetry.get("smoke_thrown_leetify", 0),
+                telemetry.get("rounds_survived_pct", 0.0), telemetry.get("rounds_survived_pct", 0.0),
+                telemetry.get("trade_kill_opp_per_round", 0.0), telemetry.get("trade_kill_opp_per_round", 0.0),
+                telemetry.get("trade_kill_attempts_pct", 0.0), telemetry.get("trade_kill_attempts_pct", 0.0),
+                telemetry.get("traded_death_attempts_pct", 0.0), telemetry.get("traded_death_attempts_pct", 0.0),
+                telemetry.get("mvps", 0), telemetry.get("mvps", 0),
+                telemetry.get("leetify_2k", 0), telemetry.get("leetify_2k", 0),
+                telemetry.get("leetify_3k", 0), telemetry.get("leetify_3k", 0),
+                telemetry.get("leetify_4k", 0), telemetry.get("leetify_4k", 0),
+                telemetry.get("leetify_5k", 0), telemetry.get("leetify_5k", 0),
+                played_at, played_at,
+                str(match_id), player_id
+            ))
+            updated = cursor.rowcount > 0
+
+        if played_at:
+            cursor.execute(
+                "UPDATE matches SET played_at = ? WHERE match_id = ? AND (played_at IS NULL OR played_at = '')",
+                (played_at, str(match_id)),
+            )
+            if cursor.rowcount > 0:
+                updated = True
+
+        if updated:
+            conn.commit()
+        return updated
+    finally:
+        conn.close()
 
 def get_all_players(db_path: str = DB_PATH) -> pd.DataFrame:
     conn = get_connection(db_path)
@@ -667,7 +1023,7 @@ def get_player_history(player_id: int, platform: str = "TODOS", db_path: str = D
 
 def get_matches_by_month(month: Optional[str] = None, player_id: Optional[int] = None, platform: str = "TODOS", db_path: str = DB_PATH, **kwargs) -> pd.DataFrame:
     conn = get_connection(db_path)
-    conditions = []
+    conditions = ["m.match_id IS NOT NULL", "TRIM(CAST(m.match_id AS TEXT)) NOT IN ('', 'None')"]
     params = []
     if month and month != "Todos":
         conditions.append("m.month = ?")
@@ -678,14 +1034,40 @@ def get_matches_by_month(month: Optional[str] = None, player_id: Optional[int] =
     if platform and platform.upper() != "TODOS":
         conditions.append("m.platform = ?")
         params.append(platform.upper())
-        
-    where_clause = " WHERE " + " AND ".join(conditions) if conditions else ""
+
+    where_clause = " WHERE " + " AND ".join(conditions)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(matches)").fetchall()}
+    played_at_expr = (
+        """
+        COALESCE(
+            NULLIF(m.played_at, ''),
+            CASE
+                WHEN substr(COALESCE(m.updated_at, ''), 1, 7) = m.month
+                THEN replace(m.updated_at, ' ', 'T') || 'Z'
+                ELSE m.month || '-01T00:00:00Z'
+            END
+        )
+        """
+        if "played_at" in cols
+        else """
+        CASE
+            WHEN substr(COALESCE(m.updated_at, ''), 1, 7) = m.month
+            THEN replace(m.updated_at, ' ', 'T') || 'Z'
+            ELSE m.month || '-01T00:00:00Z'
+        END
+        """
+    )
     query = f"""
-    SELECT m.*, p.nick as player_nick 
-    FROM matches m 
-    LEFT JOIN players p ON m.player_id = p.player_id 
-    {where_clause} 
-    ORDER BY m.month DESC, m.match_id DESC
+    SELECT m.*, p.nick as player_nick
+    FROM matches m
+    LEFT JOIN players p ON m.player_id = p.player_id
+    {where_clause}
+    ORDER BY
+        m.month DESC,
+        {played_at_expr} DESC,
+        CASE WHEN m.platform = 'GC' THEN CAST(m.match_id AS INTEGER) ELSE 0 END DESC,
+        m.match_id DESC,
+        m.player_id ASC
     """
     df = pd.read_sql_query(query, conn, params=params)
     conn.close()
@@ -814,7 +1196,7 @@ def get_squad_map_stats(
 def get_telemetry_stats(month: Optional[str] = None, platform: str = "TODOS", db_path: str = DB_PATH, **kwargs) -> pd.DataFrame:
     """
     Retorna estatísticas médias de telemetria avançada (Leetify) para os jogadores do Core Squad.
-    Calcula apenas para partidas onde há dados telemétricos (reaction_time > 0 ou leetify_rating != 0).
+    Inclui métricas expandidas de partida e dados oficiais de perfil (/v3/profile) via LEFT JOIN.
     """
     conn = get_connection(db_path)
     placeholders = ",".join(["?" for _ in CORE_PLAYERS])
@@ -853,9 +1235,37 @@ def get_telemetry_stats(month: Optional[str] = None, platform: str = "TODOS", db
         ROUND(AVG(NULLIF(m.he_damage_avg, 0.0)), 1) as avg_he_damage,
         ROUND(AVG(NULLIF(m.utility_on_death_avg, 0.0)), 0) as avg_utility_waste,
         ROUND(AVG(NULLIF(m.adr, 0.0)), 1) as avg_adr,
-        ROUND(AVG(NULLIF(m.hs_percent, 0.0)), 1) as avg_hs_percent
+        ROUND(AVG(NULLIF(m.hs_percent, 0.0)), 1) as avg_hs_percent,
+        ROUND(AVG(NULLIF(m.accuracy_enemy_spotted, 0.0)), 1) as avg_accuracy_spotted,
+        ROUND(AVG(NULLIF(m.accuracy_head, 0.0)), 1) as avg_accuracy_head,
+        ROUND(AVG(NULLIF(m.accuracy_general, 0.0)), 1) as avg_accuracy_general,
+        ROUND(AVG(NULLIF(m.rounds_survived_pct, 0.0)), 1) as avg_survival_pct,
+        ROUND(AVG(NULLIF(m.flash_leading_to_kill, 0)), 2) as avg_flash_leading_to_kill,
+        ROUND(AVG(NULLIF(m.flash_hit_foe, 0)), 1) as avg_flash_hit_foe,
+        ROUND(AVG(NULLIF(m.flash_hit_friend, 0)), 1) as avg_flash_hit_friend,
+        ROUND(AVG(NULLIF(m.he_friends_damage_avg, 0.0)), 1) as avg_he_friends_damage,
+        ROUND(AVG(NULLIF(m.trade_kill_opp_per_round, 0.0)), 2) as avg_trade_opp_per_round,
+        ROUND(AVG(NULLIF(m.trade_kill_attempts_pct, 0.0)), 1) as avg_trade_attempts_pct,
+        ROUND(AVG(NULLIF(m.traded_death_attempts_pct, 0.0)), 1) as avg_traded_attempts_pct,
+        COALESCE(SUM(m.leetify_2k), 0) as total_leetify_2k,
+        COALESCE(SUM(m.leetify_3k), 0) as total_leetify_3k,
+        COALESCE(SUM(m.leetify_4k), 0) as total_leetify_4k,
+        COALESCE(SUM(m.leetify_5k), 0) as total_leetify_5k,
+        COALESCE(SUM(m.mvps), 0) as total_mvps,
+        COALESCE(lp.rating_aim, 0.0) as avg_aim,
+        COALESCE(lp.rating_aim, 0.0) as rating_aim,
+        COALESCE(lp.rating_positioning, 0.0) as rating_positioning,
+        COALESCE(lp.rating_utility, 0.0) as rating_utility,
+        COALESCE(lp.rating_clutch, 0.0) as rating_clutch,
+        COALESCE(lp.rating_opening, 0.0) as rating_opening,
+        COALESCE(lp.rank_premier, 0) as rank_premier,
+        COALESCE(lp.rank_faceit, 0) as rank_faceit,
+        COALESCE(lp.rank_faceit_elo, 0) as rank_faceit_elo,
+        COALESCE(lp.stat_ct_opening_duel, 0.0) as stat_ct_opening_duel,
+        COALESCE(lp.stat_t_opening_duel, 0.0) as stat_t_opening_duel
     FROM players p
     JOIN matches m ON p.player_id = m.player_id
+    LEFT JOIN leetify_profiles lp ON p.player_id = lp.player_id
     {where_clause}
     GROUP BY p.nick, p.player_id, p.level
     ORDER BY avg_leetify_rating DESC, analyzed_matches DESC
@@ -863,6 +1273,153 @@ def get_telemetry_stats(month: Optional[str] = None, platform: str = "TODOS", db
     df = pd.read_sql_query(query, conn, params=params)
     conn.close()
     return df
+
+
+def save_leetify_profile(player_id: int, steam_id: str, profile: Dict[str, Any], db_path: str = DB_PATH) -> None:
+    """Upsert official Leetify /v3/profile snapshot for a player."""
+    if not isinstance(profile, dict):
+        return
+    comp_ranks = profile.get("competitive_ranks") or []
+    comp_json = json.dumps(comp_ranks, ensure_ascii=False) if not isinstance(comp_ranks, str) else comp_ranks
+    conn = get_connection(db_path)
+    try:
+        conn.execute("""
+        INSERT INTO leetify_profiles (
+            player_id, steam_id, privacy_mode, winrate, total_matches, first_match_date,
+            rank_leetify, rank_premier, rank_faceit, rank_faceit_elo, rank_wingman, rank_renown,
+            competitive_ranks_json,
+            rating_aim, rating_positioning, rating_utility, rating_clutch, rating_opening,
+            rating_ct_leetify, rating_t_leetify,
+            stat_accuracy_enemy_spotted, stat_accuracy_head, stat_counter_strafe,
+            stat_ct_opening_aggression, stat_ct_opening_duel,
+            stat_t_opening_aggression, stat_t_opening_duel,
+            stat_flash_foe_avg_duration, stat_flash_foe_per_flash, stat_flash_friend_per_flash,
+            stat_flash_leading_to_kill, stat_flash_thrown,
+            stat_he_foes_damage_avg, stat_he_friends_damage_avg,
+            stat_preaim, stat_reaction_time_ms, stat_spray_accuracy,
+            stat_trade_kills_pct, stat_traded_deaths_pct, stat_trade_opp_per_round,
+            stat_utility_on_death_avg, updated_at
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            ?,
+            ?, ?, ?, ?, ?,
+            ?, ?,
+            ?, ?, ?,
+            ?, ?,
+            ?, ?,
+            ?, ?, ?,
+            ?, ?,
+            ?, ?,
+            ?, ?, ?,
+            ?, ?, ?,
+            ?, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT(player_id) DO UPDATE SET
+            steam_id = excluded.steam_id,
+            privacy_mode = excluded.privacy_mode,
+            winrate = excluded.winrate,
+            total_matches = excluded.total_matches,
+            first_match_date = excluded.first_match_date,
+            rank_leetify = excluded.rank_leetify,
+            rank_premier = excluded.rank_premier,
+            rank_faceit = excluded.rank_faceit,
+            rank_faceit_elo = excluded.rank_faceit_elo,
+            rank_wingman = excluded.rank_wingman,
+            rank_renown = excluded.rank_renown,
+            competitive_ranks_json = excluded.competitive_ranks_json,
+            rating_aim = excluded.rating_aim,
+            rating_positioning = excluded.rating_positioning,
+            rating_utility = excluded.rating_utility,
+            rating_clutch = excluded.rating_clutch,
+            rating_opening = excluded.rating_opening,
+            rating_ct_leetify = excluded.rating_ct_leetify,
+            rating_t_leetify = excluded.rating_t_leetify,
+            stat_accuracy_enemy_spotted = excluded.stat_accuracy_enemy_spotted,
+            stat_accuracy_head = excluded.stat_accuracy_head,
+            stat_counter_strafe = excluded.stat_counter_strafe,
+            stat_ct_opening_aggression = excluded.stat_ct_opening_aggression,
+            stat_ct_opening_duel = excluded.stat_ct_opening_duel,
+            stat_t_opening_aggression = excluded.stat_t_opening_aggression,
+            stat_t_opening_duel = excluded.stat_t_opening_duel,
+            stat_flash_foe_avg_duration = excluded.stat_flash_foe_avg_duration,
+            stat_flash_foe_per_flash = excluded.stat_flash_foe_per_flash,
+            stat_flash_friend_per_flash = excluded.stat_flash_friend_per_flash,
+            stat_flash_leading_to_kill = excluded.stat_flash_leading_to_kill,
+            stat_flash_thrown = excluded.stat_flash_thrown,
+            stat_he_foes_damage_avg = excluded.stat_he_foes_damage_avg,
+            stat_he_friends_damage_avg = excluded.stat_he_friends_damage_avg,
+            stat_preaim = excluded.stat_preaim,
+            stat_reaction_time_ms = excluded.stat_reaction_time_ms,
+            stat_spray_accuracy = excluded.stat_spray_accuracy,
+            stat_trade_kills_pct = excluded.stat_trade_kills_pct,
+            stat_traded_deaths_pct = excluded.stat_traded_deaths_pct,
+            stat_trade_opp_per_round = excluded.stat_trade_opp_per_round,
+            stat_utility_on_death_avg = excluded.stat_utility_on_death_avg,
+            updated_at = CURRENT_TIMESTAMP
+        """, (
+            int(player_id),
+            str(steam_id or ""),
+            str(profile.get("privacy_mode", "") or ""),
+            float(profile.get("winrate", 0.0) or 0.0),
+            int(profile.get("total_matches", 0) or 0),
+            str(profile.get("first_match_date", "") or ""),
+            float(profile.get("rank_leetify", 0.0) or 0.0),
+            int(profile.get("rank_premier", 0) or 0),
+            int(profile.get("rank_faceit", 0) or 0),
+            int(profile.get("rank_faceit_elo", 0) or 0),
+            int(profile.get("rank_wingman", 0) or 0),
+            int(profile.get("rank_renown", 0) or 0),
+            comp_json,
+            float(profile.get("rating_aim", 0.0) or 0.0),
+            float(profile.get("rating_positioning", 0.0) or 0.0),
+            float(profile.get("rating_utility", 0.0) or 0.0),
+            float(profile.get("rating_clutch", 0.0) or 0.0),
+            float(profile.get("rating_opening", 0.0) or 0.0),
+            float(profile.get("rating_ct_leetify", 0.0) or 0.0),
+            float(profile.get("rating_t_leetify", 0.0) or 0.0),
+            float(profile.get("stat_accuracy_enemy_spotted", 0.0) or 0.0),
+            float(profile.get("stat_accuracy_head", 0.0) or 0.0),
+            float(profile.get("stat_counter_strafe", 0.0) or 0.0),
+            float(profile.get("stat_ct_opening_aggression", 0.0) or 0.0),
+            float(profile.get("stat_ct_opening_duel", 0.0) or 0.0),
+            float(profile.get("stat_t_opening_aggression", 0.0) or 0.0),
+            float(profile.get("stat_t_opening_duel", 0.0) or 0.0),
+            float(profile.get("stat_flash_foe_avg_duration", 0.0) or 0.0),
+            float(profile.get("stat_flash_foe_per_flash", 0.0) or 0.0),
+            float(profile.get("stat_flash_friend_per_flash", 0.0) or 0.0),
+            float(profile.get("stat_flash_leading_to_kill", 0.0) or 0.0),
+            float(profile.get("stat_flash_thrown", 0.0) or 0.0),
+            float(profile.get("stat_he_foes_damage_avg", 0.0) or 0.0),
+            float(profile.get("stat_he_friends_damage_avg", 0.0) or 0.0),
+            float(profile.get("stat_preaim", 0.0) or 0.0),
+            float(profile.get("stat_reaction_time_ms", 0.0) or 0.0),
+            float(profile.get("stat_spray_accuracy", 0.0) or 0.0),
+            float(profile.get("stat_trade_kills_pct", 0.0) or 0.0),
+            float(profile.get("stat_traded_deaths_pct", 0.0) or 0.0),
+            float(profile.get("stat_trade_opp_per_round", 0.0) or 0.0),
+            float(profile.get("stat_utility_on_death_avg", 0.0) or 0.0),
+        ))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_leetify_profiles(db_path: str = DB_PATH) -> pd.DataFrame:
+    """Return official Leetify /v3/profile snapshots joined with player nicks."""
+    conn = get_connection(db_path)
+    try:
+        placeholders = ",".join(["?" for _ in CORE_PLAYERS])
+        q = f"""
+        SELECT p.nick, p.level, lp.*
+        FROM leetify_profiles lp
+        JOIN players p ON lp.player_id = p.player_id
+        WHERE p.nick IN ({placeholders})
+        ORDER BY lp.rating_aim DESC, lp.rank_premier DESC
+        """
+        return pd.read_sql_query(q, conn, params=list(CORE_PLAYERS))
+    finally:
+        conn.close()
 
 def find_matching_gc_match(player_id: int, month: str, map_name: str, score_a: int, score_b: int, db_path: str = DB_PATH) -> Optional[str]:
     """
@@ -948,13 +1505,22 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         row = pdata.get("row", {})
         sb = scoreboard.get(pid_str, {})
         
-        gen = row.get("general", {})
-        ent = row.get("entries", {})
-        trd = row.get("trades", {})
-        clt = row.get("clutch", {})
-        utl = row.get("utility", {})
-        aim = row.get("aim", {})
-        
+        gen = row.get("general", {}) or {}
+        ent = row.get("entries", {}) or {}
+        trd = row.get("trades", {}) or {}
+        clt = row.get("clutch", {}) or {}
+        solo = row.get("solo", {}) or {}
+        utl = row.get("utility", {}) or {}
+        aim = row.get("aim", {}) or {}
+        det = pdata.get("details", {}) or {}
+        det_ent = det.get("entries", {}) or {}
+        det_trd = det.get("trades", {}) or {}
+        det_utl = det.get("utility", {}) or {}
+        det_aim = det.get("aim", {}) or {}
+        det_hits = det_aim.get("hits", {}) or {}
+        prof = pdata.get("profile", {}) or {}
+        arch = pdata.get("archetype", {}) or {}
+
         gc_rating = round(float(gen.get("rating", 0.0) or 0.0), 2)
         round_swing = round(float(gen.get("roundSwing", 0.0) or 0.0), 4)
         
@@ -964,17 +1530,33 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         adr = round(float(sb.get("adr", 0.0) or 0.0), 1)
         kdr = round(float(sb.get("kdr", 0.0) or 0.0), 2)
         kast = round(float(sb.get("kast", 0.0) or 0.0), 1)
+        rounds_played = int(sb.get("roundsPlayed", 0) or 0)
+        rounds_survived = int(sb.get("survived", 0) or 0)
+        rwk = sb.get("roundsWithKills", []) or []
+        multi_2k = int(rwk[1] or 0) if len(rwk) > 1 else 0
+        multi_3k = int(rwk[2] or 0) if len(rwk) > 2 else 0
+        multi_4k = int(rwk[3] or 0) if len(rwk) > 3 else 0
+        multi_5k = int(rwk[4] or 0) if len(rwk) > 4 else 0
         
         entry_duels = int(ent.get("duels", 0) or 0)
         entry_won = int(ent.get("won", 0) or 0)
         entry_lost = int(ent.get("lost", 0) or 0)
         entry_succ = round(float(ent.get("successRate", 0.0) or 0.0), 1)
         entry_pr = round(float(ent.get("perRound", 0.0) or 0.0), 2)
+        entry_won_ct = int(det_ent.get("wonCt", 0) or 0)
+        entry_total_ct = int(det_ent.get("totalCt", 0) or 0)
+        entry_won_t = int(det_ent.get("wonT", 0) or 0)
+        entry_total_t = int(det_ent.get("totalT", 0) or 0)
+        rounds_won_after_opening = int(det_ent.get("roundsWonAfterOpening", 0) or 0)
+        opening_deaths = int(det_ent.get("openingDeaths", 0) or 0)
         
         tr_made = int(trd.get("made", 0) or 0)
         tr_deaths = int(trd.get("tradedDeaths", 0) or 0)
         tr_rate = round(float(trd.get("tradedRate", 0.0) or 0.0), 1)
         tr_time = round(float(trd.get("avgTime", 0.0) or 0.0), 1)
+        untraded_deaths = int(det_trd.get("untradedDeaths", 0) or 0)
+        trades_ct = int(det_trd.get("tradesCt", 0) or 0)
+        trades_t = int(det_trd.get("tradesT", 0) or 0)
         
         cl_sit = int(clt.get("situations", 0) or 0)
         cl_won = int(clt.get("won", 0) or 0)
@@ -985,18 +1567,47 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
         cl_1vn_t = int(clt.get("oneVsManyTotal", 0) or 0)
         cl_biggest_raw = clt.get("biggestComeback")
         cl_biggest = f"1v{cl_biggest_raw}" if cl_biggest_raw else "-"
+
+        solo_iso_t = round(float(solo.get("isolatedT", 0.0) or 0.0), 1)
+        solo_iso_ct = round(float(solo.get("isolatedCt", 0.0) or 0.0), 1)
+        solo_kills = int(solo.get("kills", 0) or 0)
+        solo_kpr = round(float(solo.get("killsPerRound", 0.0) or 0.0), 3)
+
+        prof_opening = round(float(prof.get("opening", 0.0) or 0.0), 3)
+        prof_trading = round(float(prof.get("trading", 0.0) or 0.0), 3)
+        prof_closing = round(float(prof.get("closing", 0.0) or 0.0), 3)
+        prof_sniping = round(float(prof.get("sniping", 0.0) or 0.0), 3)
+        prof_utility = round(float(prof.get("utility", 0.0) or 0.0), 3)
+        prof_fragging = round(float(prof.get("fragging", 0.0) or 0.0), 3)
+        prof_solo = round(float(prof.get("solo", 0.0) or 0.0), 3)
+
+        arch_key = str(arch.get("key", "") or "")
+        arch_tier = str(arch.get("tier", "") or "")
+        try:
+            arch_val = float(arch.get("value", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            arch_val = 0.0
         
         ut_dmg = int(utl.get("damage", 0) or 0)
         ut_fa = int(utl.get("flashAssists", 0) or 0)
         ut_ef = int(utl.get("enemiesFlashed", 0) or 0)
+        ut_af = int(utl.get("alliesFlashed", 0) or 0)
         ut_gr = int(utl.get("grenades", 0) or 0)
         ut_dpg = round(float(utl.get("damagePerGrenade", 0.0) or 0.0), 1)
+        flashes_thrown = int(det_utl.get("flashes", 0) or 0)
+        smokes_thrown = int(det_utl.get("smokes", 0) or 0)
         
         aim_acc = round(float(aim.get("accuracy", 0.0) or 0.0), 1)
         aim_hs = round(float(aim.get("headshotRate", 0.0) or 0.0), 1)
         aim_head_acc = round(float(aim.get("headAccuracy", 0.0) or 0.0), 1)
         aim_kpr = round(float(aim.get("killsPerRound", 0.0) or 0.0), 2)
         aim_weapon = str(aim.get("mainWeapon", "") or "")
+        aim_shots = int(det_aim.get("shots", 0) or 0)
+        hit_head = int(det_hits.get("head", 0) or 0)
+        hit_chest = int(det_hits.get("chest", 0) or 0)
+        hit_stomach = int(det_hits.get("stomach", 0) or 0)
+        hit_arms = int(det_hits.get("arms", 0) or 0)
+        hit_legs = int(det_hits.get("legs", 0) or 0)
         
         # Salva na tabela dedicada do scoreboard
         cursor.execute("""
@@ -1004,20 +1615,40 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             match_id, player_id, nick, level, avatar_url, team, team_name, is_core_squad,
             gc_rating, round_swing, kills, assists, deaths, adr, kdr, kast,
             entry_duels, entry_won, entry_lost, entry_success_rate, entry_per_round,
+            entry_won_ct, entry_total_ct, entry_won_t, entry_total_t, rounds_won_after_opening, opening_deaths,
             trades_made, traded_deaths, trade_rate, trade_avg_time,
+            untraded_deaths, trades_ct, trades_t,
             clutch_situations, clutch_won, clutch_rate, clutch_1v1_won, clutch_1v1_total,
             clutch_1vn_won, clutch_1vn_total, clutch_biggest,
-            utility_damage, flash_assists, enemies_flashed, grenades_thrown, damage_per_grenade,
-            aim_accuracy, aim_hs_rate, aim_head_acc, aim_kpr, main_weapon, updated_at
+            solo_isolated_t, solo_isolated_ct, solo_kills, solo_kills_per_round,
+            profile_opening, profile_trading, profile_closing, profile_sniping,
+            profile_utility, profile_fragging, profile_solo,
+            archetype_key, archetype_tier, archetype_value,
+            utility_damage, flash_assists, enemies_flashed, allies_flashed,
+            grenades_thrown, damage_per_grenade, flashes_thrown, smokes_thrown,
+            aim_accuracy, aim_hs_rate, aim_head_acc, aim_kpr, main_weapon,
+            aim_shots, hit_head, hit_chest, hit_stomach, hit_arms, hit_legs,
+            rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k,
+            updated_at
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?,
-            ?, ?, ?, ?, ?,
             ?, ?, ?,
             ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
+            ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            CURRENT_TIMESTAMP
         )
         ON CONFLICT(match_id, player_id) DO UPDATE SET
             nick = excluded.nick,
@@ -1039,10 +1670,19 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             entry_lost = excluded.entry_lost,
             entry_success_rate = excluded.entry_success_rate,
             entry_per_round = excluded.entry_per_round,
+            entry_won_ct = excluded.entry_won_ct,
+            entry_total_ct = excluded.entry_total_ct,
+            entry_won_t = excluded.entry_won_t,
+            entry_total_t = excluded.entry_total_t,
+            rounds_won_after_opening = excluded.rounds_won_after_opening,
+            opening_deaths = excluded.opening_deaths,
             trades_made = excluded.trades_made,
             traded_deaths = excluded.traded_deaths,
             trade_rate = excluded.trade_rate,
             trade_avg_time = excluded.trade_avg_time,
+            untraded_deaths = excluded.untraded_deaths,
+            trades_ct = excluded.trades_ct,
+            trades_t = excluded.trades_t,
             clutch_situations = excluded.clutch_situations,
             clutch_won = excluded.clutch_won,
             clutch_rate = excluded.clutch_rate,
@@ -1051,26 +1691,64 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             clutch_1vn_won = excluded.clutch_1vn_won,
             clutch_1vn_total = excluded.clutch_1vn_total,
             clutch_biggest = excluded.clutch_biggest,
+            solo_isolated_t = excluded.solo_isolated_t,
+            solo_isolated_ct = excluded.solo_isolated_ct,
+            solo_kills = excluded.solo_kills,
+            solo_kills_per_round = excluded.solo_kills_per_round,
+            profile_opening = excluded.profile_opening,
+            profile_trading = excluded.profile_trading,
+            profile_closing = excluded.profile_closing,
+            profile_sniping = excluded.profile_sniping,
+            profile_utility = excluded.profile_utility,
+            profile_fragging = excluded.profile_fragging,
+            profile_solo = excluded.profile_solo,
+            archetype_key = excluded.archetype_key,
+            archetype_tier = excluded.archetype_tier,
+            archetype_value = excluded.archetype_value,
             utility_damage = excluded.utility_damage,
             flash_assists = excluded.flash_assists,
             enemies_flashed = excluded.enemies_flashed,
+            allies_flashed = excluded.allies_flashed,
             grenades_thrown = excluded.grenades_thrown,
             damage_per_grenade = excluded.damage_per_grenade,
+            flashes_thrown = excluded.flashes_thrown,
+            smokes_thrown = excluded.smokes_thrown,
             aim_accuracy = excluded.aim_accuracy,
             aim_hs_rate = excluded.aim_hs_rate,
             aim_head_acc = excluded.aim_head_acc,
             aim_kpr = excluded.aim_kpr,
             main_weapon = excluded.main_weapon,
+            aim_shots = excluded.aim_shots,
+            hit_head = excluded.hit_head,
+            hit_chest = excluded.hit_chest,
+            hit_stomach = excluded.hit_stomach,
+            hit_arms = excluded.hit_arms,
+            hit_legs = excluded.hit_legs,
+            rounds_played = excluded.rounds_played,
+            rounds_survived = excluded.rounds_survived,
+            multi_2k = excluded.multi_2k,
+            multi_3k = excluded.multi_3k,
+            multi_4k = excluded.multi_4k,
+            multi_5k = excluded.multi_5k,
             updated_at = CURRENT_TIMESTAMP
         """, (
             str(match_id), pid, nick, level, avatar_url, team, team_name, is_core,
             gc_rating, round_swing, kills, assists, deaths, adr, kdr, kast,
             entry_duels, entry_won, entry_lost, entry_succ, entry_pr,
+            entry_won_ct, entry_total_ct, entry_won_t, entry_total_t, rounds_won_after_opening, opening_deaths,
             tr_made, tr_deaths, tr_rate, tr_time,
+            untraded_deaths, trades_ct, trades_t,
             cl_sit, cl_won, cl_rate, cl_1v1_w, cl_1v1_t,
             cl_1vn_w, cl_1vn_t, cl_biggest,
-            ut_dmg, ut_fa, ut_ef, ut_gr, ut_dpg,
-            aim_acc, aim_hs, aim_head_acc, aim_kpr, aim_weapon
+            solo_iso_t, solo_iso_ct, solo_kills, solo_kpr,
+            prof_opening, prof_trading, prof_closing, prof_sniping,
+            prof_utility, prof_fragging, prof_solo,
+            arch_key, arch_tier, arch_val,
+            ut_dmg, ut_fa, ut_ef, ut_af,
+            ut_gr, ut_dpg, flashes_thrown, smokes_thrown,
+            aim_acc, aim_hs, aim_head_acc, aim_kpr, aim_weapon,
+            aim_shots, hit_head, hit_chest, hit_stomach, hit_arms, hit_legs,
+            rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k
         ))
         
         # Atualiza a tabela matches se o jogador já estiver registrado nessa partida
@@ -1087,10 +1765,19 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             entry_lost = ?,
             entry_success_rate = ?,
             entry_per_round = ?,
+            entry_won_ct = ?,
+            entry_total_ct = ?,
+            entry_won_t = ?,
+            entry_total_t = ?,
+            rounds_won_after_opening = ?,
+            opening_deaths = ?,
             trades_made = ?,
             traded_deaths = ?,
             trade_rate = ?,
             trade_avg_time = ?,
+            untraded_deaths = ?,
+            trades_ct = ?,
+            trades_t = ?,
             clutch_situations = ?,
             clutch_won = ?,
             clutch_rate = ?,
@@ -1099,16 +1786,45 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             clutch_1vn_won = ?,
             clutch_1vn_total = ?,
             clutch_biggest = ?,
+            solo_isolated_t = ?,
+            solo_isolated_ct = ?,
+            solo_kills = ?,
+            solo_kills_per_round = ?,
+            profile_opening = ?,
+            profile_trading = ?,
+            profile_closing = ?,
+            profile_sniping = ?,
+            profile_utility = ?,
+            profile_fragging = ?,
+            profile_solo = ?,
+            archetype_key = ?,
+            archetype_tier = ?,
+            archetype_value = ?,
             utility_damage = ?,
             flash_assists = ?,
             enemies_flashed = ?,
+            allies_flashed = ?,
             grenades_thrown = ?,
             damage_per_grenade = ?,
+            flashes_thrown = ?,
+            smokes_thrown = ?,
             aim_accuracy = ?,
             aim_hs_rate = ?,
             aim_head_acc = ?,
             aim_kpr = ?,
-            main_weapon = ?
+            main_weapon = ?,
+            aim_shots = ?,
+            hit_head = ?,
+            hit_chest = ?,
+            hit_stomach = ?,
+            hit_arms = ?,
+            hit_legs = ?,
+            rounds_played = ?,
+            rounds_survived = ?,
+            multi_2k = ?,
+            multi_3k = ?,
+            multi_4k = ?,
+            multi_5k = ?
         WHERE match_id = ? AND player_id = ?
         """, (
             kills, kills,
@@ -1117,16 +1833,119 @@ def save_gc_match_details(match_id: str, stats_data: Dict[str, Any], lobby_data:
             aim_hs, aim_hs,
             gc_rating, round_swing,
             entry_duels, entry_won, entry_lost, entry_succ, entry_pr,
+            entry_won_ct, entry_total_ct, entry_won_t, entry_total_t, rounds_won_after_opening, opening_deaths,
             tr_made, tr_deaths, tr_rate, tr_time,
+            untraded_deaths, trades_ct, trades_t,
             cl_sit, cl_won, cl_rate, cl_1v1_w, cl_1v1_t,
             cl_1vn_w, cl_1vn_t, cl_biggest,
-            ut_dmg, ut_fa, ut_ef, ut_gr, ut_dpg,
+            solo_iso_t, solo_iso_ct, solo_kills, solo_kpr,
+            prof_opening, prof_trading, prof_closing, prof_sniping,
+            prof_utility, prof_fragging, prof_solo,
+            arch_key, arch_tier, arch_val,
+            ut_dmg, ut_fa, ut_ef, ut_af,
+            ut_gr, ut_dpg, flashes_thrown, smokes_thrown,
             aim_acc, aim_hs, aim_head_acc, aim_kpr, aim_weapon,
+            aim_shots, hit_head, hit_chest, hit_stomach, hit_arms, hit_legs,
+            rounds_played, rounds_survived, multi_2k, multi_3k, multi_4k, multi_5k,
             str(match_id), pid
         ))
-        
+
+    match_arch = stats_data.get("archetype") or {}
+    match_arch_key = str(match_arch.get("key", "") or "") if isinstance(match_arch, dict) else ""
+    match_arch_params = match_arch.get("params", {}) if isinstance(match_arch, dict) else {}
+    insights_list = stats_data.get("insights") or []
+    rounds_list = stats_data.get("rounds") or []
+    pistol_wins_a = 0
+    pistol_wins_b = 0
+    if isinstance(rounds_list, list):
+        for rd in rounds_list:
+            if not isinstance(rd, dict):
+                continue
+            econ = rd.get("economy") or {}
+            econ_a = (econ.get("A") or {}).get("type", "") if isinstance(econ, dict) else ""
+            econ_b = (econ.get("B") or {}).get("type", "") if isinstance(econ, dict) else ""
+            if econ_a == "pistol" or econ_b == "pistol":
+                wt = str(rd.get("winnerTeam", "") or "").upper()
+                if wt == "A":
+                    pistol_wins_a += 1
+                elif wt == "B":
+                    pistol_wins_b += 1
+
+    cursor.execute("""
+    INSERT INTO gc_match_insights (
+        match_id, match_archetype_key, match_archetype_params, insights_json,
+        rounds_count, pistol_wins_a, pistol_wins_b, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(match_id) DO UPDATE SET
+        match_archetype_key = excluded.match_archetype_key,
+        match_archetype_params = excluded.match_archetype_params,
+        insights_json = excluded.insights_json,
+        rounds_count = excluded.rounds_count,
+        pistol_wins_a = excluded.pistol_wins_a,
+        pistol_wins_b = excluded.pistol_wins_b,
+        updated_at = CURRENT_TIMESTAMP
+    """, (
+        str(match_id),
+        match_arch_key,
+        json.dumps(match_arch_params, ensure_ascii=False),
+        json.dumps(insights_list if isinstance(insights_list, list) else [], ensure_ascii=False),
+        len(rounds_list) if isinstance(rounds_list, list) else 0,
+        pistol_wins_a,
+        pistol_wins_b,
+    ))
+
+    played_at = parse_gc_timestamp_to_utc(lobby_data)
+    if played_at:
+        cursor.execute(
+            "UPDATE matches SET played_at = ? WHERE match_id = ? AND (played_at IS NULL OR played_at = '')",
+            (played_at, str(match_id)),
+        )
+
     conn.commit()
     conn.close()
+
+
+def _decode_insight_row(row: sqlite3.Row) -> Dict[str, Any]:
+    try:
+        params = json.loads(row["match_archetype_params"] or "{}")
+    except (ValueError, TypeError):
+        params = {}
+    try:
+        insights = json.loads(row["insights_json"] or "[]")
+    except (ValueError, TypeError):
+        insights = []
+    return {
+        "match_id": str(row["match_id"]),
+        "match_archetype_key": str(row["match_archetype_key"] or ""),
+        "match_archetype_params": params if isinstance(params, dict) else {},
+        "insights": insights if isinstance(insights, list) else [],
+        "rounds_count": int(row["rounds_count"] or 0),
+        "pistol_wins_a": int(row["pistol_wins_a"] or 0),
+        "pistol_wins_b": int(row["pistol_wins_b"] or 0),
+    }
+
+
+def get_gc_match_insights(match_id: str, db_path: str = DB_PATH) -> Optional[Dict[str, Any]]:
+    """Return decoded GC match archetype, insights, and pistol counts for one match."""
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM gc_match_insights WHERE match_id = ?",
+            (str(match_id),),
+        ).fetchone()
+        return _decode_insight_row(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def get_all_gc_match_insights(db_path: str = DB_PATH) -> Dict[str, Dict[str, Any]]:
+    """Bulk-load all GC match insights keyed by match_id."""
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM gc_match_insights").fetchall()
+        return {str(r["match_id"]): _decode_insight_row(r) for r in rows}
+    finally:
+        conn.close()
 
 def get_gc_match_scoreboard(match_id: str, db_path: str = DB_PATH) -> pd.DataFrame:
     """Retorna o scoreboard completo dos 10 jogadores de uma partida da GC."""
@@ -1142,8 +1961,8 @@ def get_gc_match_scoreboard(match_id: str, db_path: str = DB_PATH) -> pd.DataFra
 
 def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_PATH) -> pd.DataFrame:
     """
-    Calcula médias e totais consolidados das novas estatísticas da GC (Entries, Trades, Clutch, Utilitárias e Mira)
-    para os 7 jogadores principais a partir das partidas registradas.
+    Calcula médias e totais consolidados das novas estatísticas da GC (Entries, Trades, Clutch,
+    Solo/Lurk, Perfil 7 Pilares, Arquétipos, Utilitárias, Mira, Hitboxes reais e Multi-Kills).
     """
     conn = get_connection(db_path)
     placeholders = ",".join(["?" for _ in CORE_PLAYERS])
@@ -1174,12 +1993,23 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         SUM(m.entry_lost) as total_entry_lost,
         ROUND(CAST(SUM(m.entry_won) AS FLOAT) / NULLIF(SUM(m.entry_duels), 0) * 100, 1) as entry_success_rate,
         ROUND(AVG(NULLIF(m.entry_per_round, 0.0)), 2) as avg_entry_per_round,
+        SUM(m.entry_won_ct) as total_entry_won_ct,
+        SUM(m.entry_total_ct) as total_entry_total_ct,
+        ROUND(CAST(SUM(m.entry_won_ct) AS FLOAT) / NULLIF(SUM(m.entry_total_ct), 0) * 100, 1) as entry_ct_rate,
+        SUM(m.entry_won_t) as total_entry_won_t,
+        SUM(m.entry_total_t) as total_entry_total_t,
+        ROUND(CAST(SUM(m.entry_won_t) AS FLOAT) / NULLIF(SUM(m.entry_total_t), 0) * 100, 1) as entry_t_rate,
+        SUM(m.rounds_won_after_opening) as total_rounds_won_after_opening,
+        ROUND(CAST(SUM(m.rounds_won_after_opening) AS FLOAT) / NULLIF(SUM(m.entry_won), 0) * 100, 1) as opening_conversion_rate,
         -- Trades
         SUM(m.trades_made) as total_trades_made,
         ROUND(CAST(SUM(m.trades_made) AS FLOAT) / COUNT(m.match_id), 1) as avg_trades_per_match,
         SUM(m.traded_deaths) as total_traded_deaths,
         ROUND(AVG(NULLIF(m.trade_rate, 0.0)), 1) as avg_trade_rate,
         ROUND(AVG(NULLIF(m.trade_avg_time, 0.0)), 1) as avg_trade_time,
+        SUM(m.untraded_deaths) as total_untraded_deaths,
+        SUM(m.trades_ct) as total_trades_ct,
+        SUM(m.trades_t) as total_trades_t,
         -- Clutch
         SUM(m.clutch_situations) as total_clutches,
         SUM(m.clutch_won) as total_clutches_won,
@@ -1189,6 +2019,19 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         SUM(m.clutch_1v1_total) as total_1v1_played,
         SUM(m.clutch_1vn_won) as total_1vn_won,
         SUM(m.clutch_1vn_total) as total_1vn_played,
+        -- Solo / Lurk
+        ROUND(AVG(NULLIF(m.solo_isolated_t, 0.0)), 1) as avg_solo_isolated_t,
+        ROUND(AVG(NULLIF(m.solo_isolated_ct, 0.0)), 1) as avg_solo_isolated_ct,
+        SUM(m.solo_kills) as total_solo_kills,
+        ROUND(AVG(NULLIF(m.solo_kills_per_round, 0.0)), 3) as avg_solo_kpr,
+        -- Perfil Oficial GC (7 Pilares)
+        ROUND(AVG(NULLIF(m.profile_opening, 0.0)), 2) as avg_profile_opening,
+        ROUND(AVG(NULLIF(m.profile_trading, 0.0)), 2) as avg_profile_trading,
+        ROUND(AVG(NULLIF(m.profile_closing, 0.0)), 2) as avg_profile_closing,
+        ROUND(AVG(NULLIF(m.profile_sniping, 0.0)), 2) as avg_profile_sniping,
+        ROUND(AVG(NULLIF(m.profile_utility, 0.0)), 2) as avg_profile_utility,
+        ROUND(AVG(NULLIF(m.profile_fragging, 0.0)), 2) as avg_profile_fragging,
+        ROUND(AVG(NULLIF(m.profile_solo, 0.0)), 2) as avg_profile_solo,
         -- Utilitárias
         SUM(m.utility_damage) as total_util_damage,
         ROUND(AVG(NULLIF(m.utility_damage, 0)), 1) as avg_util_damage,
@@ -1196,14 +2039,30 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         ROUND(CAST(SUM(m.flash_assists) AS FLOAT) / COUNT(m.match_id), 2) as avg_flash_assists_per_match,
         SUM(m.enemies_flashed) as total_enemies_flashed,
         ROUND(CAST(SUM(m.enemies_flashed) AS FLOAT) / COUNT(m.match_id), 1) as avg_enemies_flashed_per_match,
+        SUM(m.allies_flashed) as total_allies_flashed,
+        ROUND(CAST(SUM(m.allies_flashed) AS FLOAT) / COUNT(m.match_id), 1) as avg_allies_flashed_per_match,
         SUM(m.grenades_thrown) as total_grenades,
         ROUND(CAST(SUM(m.grenades_thrown) AS FLOAT) / COUNT(m.match_id), 1) as avg_grenades_per_match,
+        SUM(m.flashes_thrown) as total_flashes_thrown,
+        SUM(m.smokes_thrown) as total_smokes_thrown,
         ROUND(AVG(NULLIF(m.damage_per_grenade, 0.0)), 1) as avg_damage_per_grenade,
-        -- Mira
+        -- Mira & Hitboxes Reais
         ROUND(AVG(NULLIF(m.aim_accuracy, 0.0)), 1) as avg_accuracy,
         ROUND(AVG(NULLIF(m.aim_hs_rate, 0.0)), 1) as avg_hs_rate,
         ROUND(AVG(NULLIF(m.aim_head_acc, 0.0)), 1) as avg_head_acc,
-        ROUND(AVG(NULLIF(m.aim_kpr, 0.0)), 2) as avg_kpr
+        ROUND(AVG(NULLIF(m.aim_kpr, 0.0)), 2) as avg_kpr,
+        SUM(m.aim_shots) as total_aim_shots,
+        SUM(m.hit_head) as total_hit_head,
+        SUM(m.hit_chest) as total_hit_chest,
+        SUM(m.hit_stomach) as total_hit_stomach,
+        SUM(m.hit_arms) as total_hit_arms,
+        SUM(m.hit_legs) as total_hit_legs,
+        -- Multi-Kills & Sobrevivência
+        SUM(m.multi_2k) as total_2k,
+        SUM(m.multi_3k) as total_3k,
+        SUM(m.multi_4k) as total_4k,
+        SUM(m.multi_5k) as total_5k,
+        ROUND(CAST(SUM(m.rounds_survived) AS FLOAT) / NULLIF(SUM(m.rounds_played), 0) * 100, 1) as avg_survival_rate
     FROM players p
     JOIN matches m ON p.player_id = m.player_id
     WHERE {where_c}
@@ -1211,5 +2070,23 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
     ORDER BY avg_gc_rating DESC, analyzed_matches DESC
     """
     df = pd.read_sql_query(query, conn, params=params)
+    if not df.empty:
+        arch_rows = conn.execute(
+            f"""
+            SELECT m.player_id, m.archetype_key, COUNT(*) as cnt
+            FROM players p
+            JOIN matches m ON p.player_id = m.player_id
+            WHERE {where_c} AND m.archetype_key IS NOT NULL AND m.archetype_key != ''
+            GROUP BY m.player_id, m.archetype_key
+            ORDER BY m.player_id ASC, cnt DESC
+            """,
+            params,
+        ).fetchall()
+        top_arch: Dict[int, str] = {}
+        for r in arch_rows:
+            pid_val = int(r[0])
+            if pid_val not in top_arch:
+                top_arch[pid_val] = str(r[1])
+        df["top_archetype_key"] = df["player_id"].map(lambda x: top_arch.get(int(x), ""))
     conn.close()
     return df

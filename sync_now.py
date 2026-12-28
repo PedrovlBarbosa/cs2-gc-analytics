@@ -1,8 +1,11 @@
+import argparse
 import os
 import sys
 import time
 import subprocess
 from datetime import datetime
+from pathlib import Path
+from typing import Optional
 
 # Garante suporte a UTF-8 no terminal Windows
 if sys.platform == "win32":
@@ -12,6 +15,9 @@ if sys.platform == "win32":
         pass
 from collector import load_config, GamersClubCollector
 from database import (
+    init_db,
+    checkpoint_db,
+    get_connection,
     save_monthly_stats,
     save_matches,
     get_known_match_ids,
@@ -63,6 +69,41 @@ def get_target_months() -> list:
         
     return target
 
+def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
+    """Parse CLI arguments for sync_now.py."""
+    parser = argparse.ArgumentParser(description="Sincroniza partidas recentes (GC + Leetify).")
+    parser.add_argument(
+        "--no-push",
+        action="store_true",
+        help="Nao faz git commit/push automaticamente apos a coleta.",
+    )
+    parser.add_argument(
+        "--write-summary",
+        default="",
+        help="Caminho opcional para gravar resumo KEY=VALUE (NEW_MATCHES, NEW_ROWS).",
+    )
+    return parser.parse_args(argv)
+
+
+def write_sync_summary(path: str, new_matches: int, new_rows: int) -> None:
+    """Write a simple KEY=VALUE summary file consumed by batch/CI scripts."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(f"NEW_MATCHES={int(new_matches)}\nNEW_ROWS={int(new_rows)}\n", encoding="utf-8")
+
+
+def _count_matches_snapshot() -> tuple:
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(DISTINCT match_id), COUNT(*) FROM matches "
+            "WHERE match_id IS NOT NULL AND TRIM(CAST(match_id AS TEXT)) NOT IN ('', 'None')"
+        ).fetchone()
+        return int(row[0] or 0), int(row[1] or 0)
+    finally:
+        conn.close()
+
+
 def sync_recent(months_count=None, auto_push=True, sync_steam=True):
     """
     Sincronização INTELIGENTE e ULTRA-RÁPIDA:
@@ -70,11 +111,12 @@ def sync_recent(months_count=None, auto_push=True, sync_steam=True):
     Para imediatamente assim que encontra a primeira partida já conhecida.
     """
     start_time = time.time()
+    init_db()
     cfg = load_config()
     collector = GamersClubCollector(cfg)
 
     target_months = get_target_months()
-    print(f"⚡ Verificando jogos novos para os 7 jogadores ({', '.join(target_months)})...")
+    print(f"⚡ Verificando jogos novos para os {len(TARGET_PLAYERS)} jogadores ({', '.join(target_months)})...")
 
     total_new_matches = 0
     updated_players = set()
@@ -124,6 +166,8 @@ def sync_recent(months_count=None, auto_push=True, sync_steam=True):
 
     elapsed = round(time.time() - start_time, 1)
 
+    checkpoint_db()
+
     pushed = False
     if total_new_matches > 0:
         if auto_push and not os.environ.get("GITHUB_ACTIONS"):
@@ -136,5 +180,21 @@ def sync_recent(months_count=None, auto_push=True, sync_steam=True):
 
     return len(target_months), total_new_matches, pushed
 
+
+def main(argv: Optional[list] = None) -> int:
+    args = parse_args(argv)
+    init_db()
+    before_unique, before_rows = _count_matches_snapshot()
+    sync_recent(auto_push=not args.no_push, sync_steam=True)
+    after_unique, after_rows = _count_matches_snapshot()
+    if args.write_summary:
+        write_sync_summary(
+            args.write_summary,
+            new_matches=max(0, after_unique - before_unique),
+            new_rows=max(0, after_rows - before_rows),
+        )
+    return 0
+
+
 if __name__ == "__main__":
-    sync_recent(auto_push=True, sync_steam=True)
+    raise SystemExit(main())

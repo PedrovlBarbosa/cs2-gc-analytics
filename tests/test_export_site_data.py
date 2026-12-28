@@ -304,9 +304,35 @@ class TestExportSiteData(unittest.TestCase):
         result = build_matches_list(matches_df, limit=2)
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0]["match_id"], "m3")
+        self.assertEqual(result[0]["played_at"], "")
         self.assertEqual(len(result[0]["squad"]), 2)
         self.assertEqual([p["nick"] for p in result[0]["squad"]], ["KrannDy", "Art"])
         self.assertEqual(result[1]["match_id"], "m2")
+
+    def test_build_matches_list_preserves_played_at(self):
+        from export_site_data import build_matches_list
+
+        matches_df = pd.DataFrame([
+            {
+                "match_id": "28561375",
+                "month": "2026-12",
+                "map": "de_cache",
+                "platform": "GC",
+                "score_a": 8,
+                "score_b": 13,
+                "win": 1,
+                "played_at": "2026-12-27T21:22:14Z",
+                "player_nick": "KrannDy",
+                "kills": 20,
+                "deaths": 12,
+                "adr": 95.0,
+                "hs_percent": 50.0,
+                "gc_rating": 1.25,
+            }
+        ])
+
+        result = build_matches_list(matches_df, limit=10)
+        self.assertEqual(result[0]["played_at"], "2026-12-27T21:22:14Z")
 
     def test_export_all_site_data_includes_etapa2_files(self):
         from export_site_data import export_all_site_data

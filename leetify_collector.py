@@ -10,8 +10,10 @@ from database import (
     get_known_match_ids,
     save_matches,
     save_monthly_stats,
+    save_leetify_profile,
     find_matching_gc_match,
-    enrich_gc_match_telemetry
+    enrich_gc_match_telemetry,
+    backfill_match_played_at,
 )
 
 # Garante suporte a UTF-8 no terminal Windows
@@ -71,6 +73,132 @@ def fetch_player_steam_matches(steam_id: str) -> List[Dict[str, Any]]:
         except Exception:
             time.sleep(1)
     return []
+
+def _ratio_to_pct(val: Any, digits: int = 1) -> float:
+    """Normalize a 0..1 ratio or 0..100 percentage safely to percentage scale."""
+    if val is None:
+        return 0.0
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return 0.0
+    if num == 0.0:
+        return 0.0
+    return round(num * 100, digits) if -1.0 <= num <= 1.0 else round(num, digits)
+
+
+def _safe_float_field(val: Any, digits: int = 2) -> float:
+    if val is None:
+        return 0.0
+    try:
+        return round(float(val), digits)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _safe_int_field(val: Any) -> int:
+    if val is None:
+        return 0
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return 0
+
+
+def fetch_player_leetify_profile(steam_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch official player profile (ranks, 0-100 ratings, lifetime stats) from Leetify /v3/profile."""
+    headers = get_leetify_headers()
+    if "Authorization" not in headers:
+        return None
+    url = f"https://api-public.cs-prod.leetify.com/v3/profile?steam64_id={steam_id}"
+    for attempt in range(3):
+        try:
+            resp = requests.get(url, headers=headers, timeout=25)
+            if resp.status_code == 200:
+                data = resp.json()
+                return data if isinstance(data, dict) else None
+            if resp.status_code == 429:
+                time.sleep(5 * (attempt + 1))
+            else:
+                return None
+        except Exception:
+            time.sleep(1)
+    return None
+
+
+def parse_leetify_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Parse a Leetify ProfileResponse payload into flat DB-ready columns."""
+    if not isinstance(raw, dict):
+        return {}
+    ranks = raw.get("ranks") or {}
+    rating = raw.get("rating") or {}
+    stats = raw.get("stats") or {}
+
+    raw_ct_lr = rating.get("ct_leetify")
+    raw_t_lr = rating.get("t_leetify")
+    ct_lr = round(float(raw_ct_lr) * 100, 2) if raw_ct_lr is not None and abs(float(raw_ct_lr)) <= 0.5 else _safe_float_field(raw_ct_lr, 2)
+    t_lr = round(float(raw_t_lr) * 100, 2) if raw_t_lr is not None and abs(float(raw_t_lr)) <= 0.5 else _safe_float_field(raw_t_lr, 2)
+
+    return {
+        "privacy_mode": str(raw.get("privacy_mode") or ""),
+        "winrate": _ratio_to_pct(raw.get("winrate"), 1),
+        "total_matches": _safe_int_field(raw.get("total_matches")),
+        "first_match_date": str(raw.get("first_match_date") or ""),
+        "rank_leetify": _safe_float_field(ranks.get("leetify"), 2),
+        "rank_premier": _safe_int_field(ranks.get("premier")),
+        "rank_faceit": _safe_int_field(ranks.get("faceit")),
+        "rank_faceit_elo": _safe_int_field(ranks.get("faceit_elo")),
+        "rank_wingman": _safe_int_field(ranks.get("wingman")),
+        "rank_renown": _safe_int_field(ranks.get("renown")),
+        "competitive_ranks": ranks.get("competitive") if isinstance(ranks.get("competitive"), list) else [],
+        "rating_aim": _safe_float_field(rating.get("aim"), 1),
+        "rating_positioning": _safe_float_field(rating.get("positioning"), 1),
+        "rating_utility": _safe_float_field(rating.get("utility"), 1),
+        "rating_clutch": _safe_float_field(rating.get("clutch"), 4),
+        "rating_opening": _safe_float_field(rating.get("opening"), 4),
+        "rating_ct_leetify": ct_lr,
+        "rating_t_leetify": t_lr,
+        "stat_accuracy_enemy_spotted": _ratio_to_pct(stats.get("accuracy_enemy_spotted"), 1),
+        "stat_accuracy_head": _ratio_to_pct(stats.get("accuracy_head"), 1),
+        "stat_counter_strafe": _ratio_to_pct(stats.get("counter_strafing_good_shots_ratio"), 1),
+        "stat_ct_opening_aggression": _ratio_to_pct(stats.get("ct_opening_aggression_success_rate"), 1),
+        "stat_ct_opening_duel": _ratio_to_pct(stats.get("ct_opening_duel_success_percentage"), 1),
+        "stat_t_opening_aggression": _ratio_to_pct(stats.get("t_opening_aggression_success_rate"), 1),
+        "stat_t_opening_duel": _ratio_to_pct(stats.get("t_opening_duel_success_percentage"), 1),
+        "stat_flash_foe_avg_duration": _safe_float_field(stats.get("flashbang_hit_foe_avg_duration"), 2),
+        "stat_flash_foe_per_flash": _safe_float_field(stats.get("flashbang_hit_foe_per_flashbang"), 2),
+        "stat_flash_friend_per_flash": _safe_float_field(stats.get("flashbang_hit_friend_per_flashbang"), 2),
+        "stat_flash_leading_to_kill": _safe_float_field(stats.get("flashbang_leading_to_kill"), 2),
+        "stat_flash_thrown": _safe_float_field(stats.get("flashbang_thrown"), 1),
+        "stat_he_foes_damage_avg": _safe_float_field(stats.get("he_foes_damage_avg"), 1),
+        "stat_he_friends_damage_avg": _safe_float_field(stats.get("he_friends_damage_avg"), 1),
+        "stat_preaim": _safe_float_field(stats.get("preaim"), 1),
+        "stat_reaction_time_ms": _safe_float_field(stats.get("reaction_time_ms"), 0),
+        "stat_spray_accuracy": _ratio_to_pct(stats.get("spray_accuracy"), 1),
+        "stat_trade_kills_pct": _ratio_to_pct(stats.get("trade_kills_success_percentage"), 1),
+        "stat_traded_deaths_pct": _ratio_to_pct(stats.get("traded_deaths_success_percentage"), 1),
+        "stat_trade_opp_per_round": _safe_float_field(stats.get("trade_kill_opportunities_per_round"), 2),
+        "stat_utility_on_death_avg": _safe_float_field(stats.get("utility_on_death_avg"), 1),
+    }
+
+
+def sync_leetify_profiles(db_path: str = DB_PATH) -> int:
+    """Sync official Leetify /v3/profile snapshots (ranks, 0-100 ratings, lifetime stats) for the squad."""
+    updated = 0
+    for nick, info in SQUAD_PLAYERS.items():
+        pid = info["player_id"]
+        sid = info["steam_id"]
+        raw = fetch_player_leetify_profile(sid)
+        if not raw:
+            continue
+        parsed = parse_leetify_profile(raw)
+        if parsed:
+            save_leetify_profile(pid, sid, parsed, db_path=db_path)
+            updated += 1
+            print(f"  [P] {nick:10s} -> perfil Leetify atualizado (Premier: {parsed.get('rank_premier', 0)}, Aim: {parsed.get('rating_aim', 0):.1f}).")
+        time.sleep(0.15)
+    return updated
+
 
 def parse_leetify_player_stat(player_stat: Dict[str, Any]) -> Dict[str, Any]:
     """Extrai todas as métricas avançadas de telemetria da Leetify em unidades amigáveis."""
@@ -148,7 +276,28 @@ def parse_leetify_player_stat(player_stat: Dict[str, Any]) -> Dict[str, Any]:
         "utility_on_death_avg": utility_on_death_avg,
         "leetify_rating": leetify_rating,
         "ct_leetify_rating": ct_leetify_rating,
-        "t_leetify_rating": t_leetify_rating
+        "t_leetify_rating": t_leetify_rating,
+        "accuracy_general": _ratio_to_pct(player_stat.get("accuracy"), 1),
+        "accuracy_enemy_spotted": _ratio_to_pct(player_stat.get("accuracy_enemy_spotted"), 1),
+        "accuracy_head": _ratio_to_pct(player_stat.get("accuracy_head"), 1),
+        "flash_leading_to_kill": _safe_int_field(player_stat.get("flashbang_leading_to_kill")),
+        "flash_hit_foe": _safe_int_field(player_stat.get("flashbang_hit_foe")),
+        "flash_hit_friend": _safe_int_field(player_stat.get("flashbang_hit_friend")),
+        "flash_thrown_leetify": _safe_int_field(player_stat.get("flashbang_thrown")),
+        "flash_assist_leetify": _safe_int_field(player_stat.get("flash_assist")),
+        "he_friends_damage_avg": _safe_float_field(player_stat.get("he_friends_damage_avg"), 1),
+        "he_thrown_leetify": _safe_int_field(player_stat.get("he_thrown")),
+        "molotov_thrown_leetify": _safe_int_field(player_stat.get("molotov_thrown")),
+        "smoke_thrown_leetify": _safe_int_field(player_stat.get("smoke_thrown")),
+        "rounds_survived_pct": _ratio_to_pct(player_stat.get("rounds_survived_percentage"), 1),
+        "trade_kill_opp_per_round": _safe_float_field(player_stat.get("trade_kill_opportunities_per_round"), 2),
+        "trade_kill_attempts_pct": _ratio_to_pct(player_stat.get("trade_kill_attempts_percentage"), 1),
+        "traded_death_attempts_pct": _ratio_to_pct(player_stat.get("traded_death_attempts_percentage"), 1),
+        "mvps": _safe_int_field(player_stat.get("mvps")),
+        "leetify_2k": _safe_int_field(player_stat.get("multi2k")),
+        "leetify_3k": _safe_int_field(player_stat.get("multi3k")),
+        "leetify_4k": _safe_int_field(player_stat.get("multi4k")),
+        "leetify_5k": _safe_int_field(player_stat.get("multi5k")),
     }
 
 def recalculate_steam_monthly_stats(player_id: int, month: str, db_path: str = DB_PATH):
@@ -256,13 +405,15 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
             map_name = raw_m.get('map_name', '')
 
             # 1. Tratamento para partidas da Gamers Club presentes no Leetify
+            finished_at = raw_m.get('finished_at', '') or ''
             if ds == 'gamers_club':
                 if enrich_gc:
                     # Encontra o ID da partida já salva da GC e enriquece APENAS os dados telemétricos
                     matched_id = find_matching_gc_match(pid, month, map_name, rounds_won, rounds_lost, db_path=db_path)
                     if matched_id:
-                        enrich_gc_match_telemetry(matched_id, pid, parsed_telemetry, db_path=db_path)
-                        player_enriched += 1
+                        gc_payload = {**parsed_telemetry, "played_at": finished_at}
+                        if enrich_gc_match_telemetry(matched_id, pid, gc_payload, db_path=db_path):
+                            player_enriched += 1
                 continue
 
             # 2. Tratamento para partidas Steam (Matchmaking / Premier / Wingman)
@@ -270,6 +421,8 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
                 m_id = f"steam_{raw_m.get('id')}"
 
                 if not force_all and (m_id in known_ids or str(m_id) in known_ids):
+                    if finished_at:
+                        backfill_match_played_at(m_id, finished_at, db_path=db_path)
                     # Pula partida Steam já salva, mas continua para enriquecer partidas GC seguintes
                     continue
 
@@ -294,6 +447,7 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
                     "map": map_name,
                     "match_type": match_type,
                     "platform": "STEAM",
+                    "played_at": finished_at,
                     **parsed_telemetry
                 }
                 matches_to_save.append(parsed_m)
@@ -308,12 +462,24 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
             total_saved += steam_saved
             total_enriched_gc += player_enriched
             print(f"  [+] {nick:10s} -> {steam_saved} partida(s) Steam + {player_enriched} GC enriquecida(s) com telemetria!")
+        elif player_enriched > 0:
+            total_enriched_gc += player_enriched
+            print(f"  [~] {nick:10s} -> 0 novas Steam + {player_enriched} GC enriquecida(s) com telemetria/data!")
         else:
             print(f"  [-] {nick:10s} -> em dia (0 novas partidas).")
 
         time.sleep(0.2)
 
-    print(f"\n🎉 Concluído! {total_saved} partidas Steam processadas e {total_enriched_gc} partidas GC enriquecidas com telemetria Leetify!")
+    try:
+        profiles_updated = sync_leetify_profiles(db_path=db_path)
+    except Exception as e:
+        profiles_updated = 0
+        print(f"Aviso ao sincronizar perfis Leetify: {e}")
+
+    print(
+        f"\n🎉 Concluído! {total_saved} partidas Steam processadas, {total_enriched_gc} partidas GC enriquecidas "
+        f"e {profiles_updated} perfil(is) Leetify atualizados!"
+    )
     return total_saved + total_enriched_gc
 
 if __name__ == "__main__":

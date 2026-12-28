@@ -18,10 +18,12 @@ from analytics.metrics import (
 )
 from database import (
     CORE_PLAYERS,
+    get_all_gc_match_insights,
     get_all_months,
     get_core_players_stats,
     get_core_squad_totals,
     get_gc_advanced_squad_stats,
+    get_leetify_profiles,
     get_matches_by_month,
     get_player_history,
     get_squad_map_stats,
@@ -336,12 +338,47 @@ def export_maps_data(output_path: str = "web/src/data/maps.json") -> Dict[str, A
             if m_slice:
                 slices[f"{platform}::{month}"] = m_slice
 
+    profiles_list: List[Dict[str, Any]] = []
+    try:
+        prof_df = get_leetify_profiles()
+        if prof_df is not None and not prof_df.empty:
+            for _, row in prof_df.iterrows():
+                profiles_list.append(
+                    sanitize_for_json(
+                        {
+                            "nick": str(row.get("nick") or ""),
+                            "player_id": _safe_int(row.get("player_id")),
+                            "winrate": round(_safe_float(row.get("winrate")), 1),
+                            "total_matches": _safe_int(row.get("total_matches")),
+                            "rank_leetify": round(_safe_float(row.get("rank_leetify")), 2),
+                            "rank_premier": _safe_int(row.get("rank_premier")),
+                            "rank_faceit": _safe_int(row.get("rank_faceit")),
+                            "rank_faceit_elo": _safe_int(row.get("rank_faceit_elo")),
+                            "rank_wingman": _safe_int(row.get("rank_wingman")),
+                            "rating_aim": round(_safe_float(row.get("rating_aim")), 1),
+                            "rating_positioning": round(_safe_float(row.get("rating_positioning")), 1),
+                            "rating_utility": round(_safe_float(row.get("rating_utility")), 1),
+                            "rating_clutch": round(_safe_float(row.get("rating_clutch")), 4),
+                            "rating_opening": round(_safe_float(row.get("rating_opening")), 4),
+                            "rating_ct_leetify": round(_safe_float(row.get("rating_ct_leetify")), 2),
+                            "rating_t_leetify": round(_safe_float(row.get("rating_t_leetify")), 2),
+                            "stat_ct_opening_duel": round(_safe_float(row.get("stat_ct_opening_duel")), 1),
+                            "stat_t_opening_duel": round(_safe_float(row.get("stat_t_opening_duel")), 1),
+                            "stat_accuracy_enemy_spotted": round(_safe_float(row.get("stat_accuracy_enemy_spotted")), 1),
+                            "stat_reaction_time_ms": round(_safe_float(row.get("stat_reaction_time_ms")), 0),
+                        }
+                    )
+                )
+    except Exception:
+        profiles_list = []
+
     payload = sanitize_for_json(
         {
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "platforms": list(PLATFORMS),
             "monthsByPlatform": months_by_platform,
             "slices": slices,
+            "profiles": profiles_list,
         }
     )
 
@@ -382,6 +419,10 @@ def export_profiles_data(output_path: str = "web/src/data/profiles.json") -> Dic
     """Export per-player overall stats, hitbox, and monthly history per platform."""
     stats_by_platform: Dict[str, Dict[str, Dict[str, Any]]] = {}
     player_ids: Dict[str, int] = {}
+    try:
+        gc_adv_df = get_gc_advanced_squad_stats(month=None)
+    except Exception:
+        gc_adv_df = pd.DataFrame()
 
     for platform in PLATFORMS:
         try:
@@ -399,7 +440,9 @@ def export_profiles_data(output_path: str = "web/src/data/profiles.json") -> Dic
                 if pid > 0 and nick not in player_ids:
                     player_ids[nick] = pid
                 row_dict = row.to_dict()
-                h, c, s, a, l, tot_hits, is_real = calculate_hitbox_distribution(row_dict, pnick=nick)
+                h, c, s, a, l, tot_hits, is_real = calculate_hitbox_distribution(
+                    row_dict, pnick=nick, gc_advanced_df=gc_adv_df
+                )
                 plat_map[nick] = sanitize_for_json(
                     {
                         "nick": nick,
@@ -498,8 +541,35 @@ def export_gc_advanced_data(output_path: str = "web/src/data/gc-advanced.json") 
                         "avg_clutches_per_match": round(_safe_float(row.get("avg_clutches_per_match")), 2),
                         "avg_util_damage": round(_safe_float(row.get("avg_util_damage")), 1),
                         "avg_enemies_flashed_per_match": round(_safe_float(row.get("avg_enemies_flashed_per_match")), 1),
+                        "avg_allies_flashed_per_match": round(_safe_float(row.get("avg_allies_flashed_per_match")), 1),
+                        "total_allies_flashed": _safe_int(row.get("total_allies_flashed")),
+                        "total_flashes_thrown": _safe_int(row.get("total_flashes_thrown")),
+                        "total_smokes_thrown": _safe_int(row.get("total_smokes_thrown")),
                         "avg_head_acc": round(_safe_float(row.get("avg_head_acc")), 1),
                         "avg_accuracy": round(_safe_float(row.get("avg_accuracy")), 1),
+                        "avg_solo_isolated_t": round(_safe_float(row.get("avg_solo_isolated_t")), 1),
+                        "avg_solo_isolated_ct": round(_safe_float(row.get("avg_solo_isolated_ct")), 1),
+                        "total_solo_kills": _safe_int(row.get("total_solo_kills")),
+                        "avg_solo_kpr": round(_safe_float(row.get("avg_solo_kpr")), 3),
+                        "avg_profile_opening": round(_safe_float(row.get("avg_profile_opening")), 2),
+                        "avg_profile_trading": round(_safe_float(row.get("avg_profile_trading")), 2),
+                        "avg_profile_closing": round(_safe_float(row.get("avg_profile_closing")), 2),
+                        "avg_profile_sniping": round(_safe_float(row.get("avg_profile_sniping")), 2),
+                        "avg_profile_utility": round(_safe_float(row.get("avg_profile_utility")), 2),
+                        "avg_profile_fragging": round(_safe_float(row.get("avg_profile_fragging")), 2),
+                        "avg_profile_solo": round(_safe_float(row.get("avg_profile_solo")), 2),
+                        "entry_ct_rate": round(_safe_float(row.get("entry_ct_rate")), 1),
+                        "entry_t_rate": round(_safe_float(row.get("entry_t_rate")), 1),
+                        "opening_conversion_rate": round(_safe_float(row.get("opening_conversion_rate")), 1),
+                        "total_untraded_deaths": _safe_int(row.get("total_untraded_deaths")),
+                        "total_trades_ct": _safe_int(row.get("total_trades_ct")),
+                        "total_trades_t": _safe_int(row.get("total_trades_t")),
+                        "total_2k": _safe_int(row.get("total_2k")),
+                        "total_3k": _safe_int(row.get("total_3k")),
+                        "total_4k": _safe_int(row.get("total_4k")),
+                        "total_5k": _safe_int(row.get("total_5k")),
+                        "avg_survival_rate": round(_safe_float(row.get("avg_survival_rate")), 1),
+                        "top_archetype_key": str(row.get("top_archetype_key") or ""),
                     }
                 )
             )
@@ -549,7 +619,32 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
                         "avg_spray_accuracy": round(_safe_float(row.get("avg_spray_accuracy")), 1),
                         "avg_counter_strafe": round(_safe_float(row.get("avg_counter_strafe")), 1),
                         "avg_trade_kills": round(_safe_float(row.get("avg_trade_kills")), 1),
+                        "avg_traded_deaths": round(_safe_float(row.get("avg_traded_deaths")), 1),
+                        "avg_flash_duration": round(_safe_float(row.get("avg_flash_duration")), 2),
+                        "avg_he_damage": round(_safe_float(row.get("avg_he_damage")), 1),
                         "avg_utility_waste": round(_safe_float(row.get("avg_utility_waste")), 0),
+                        "avg_accuracy_spotted": round(_safe_float(row.get("avg_accuracy_spotted")), 1),
+                        "avg_accuracy_head": round(_safe_float(row.get("avg_accuracy_head")), 1),
+                        "avg_survival_pct": round(_safe_float(row.get("avg_survival_pct")), 1),
+                        "avg_flash_leading_to_kill": round(_safe_float(row.get("avg_flash_leading_to_kill")), 2),
+                        "avg_flash_hit_foe": round(_safe_float(row.get("avg_flash_hit_foe")), 1),
+                        "avg_flash_hit_friend": round(_safe_float(row.get("avg_flash_hit_friend")), 1),
+                        "avg_he_friends_damage": round(_safe_float(row.get("avg_he_friends_damage")), 1),
+                        "total_leetify_2k": _safe_int(row.get("total_leetify_2k")),
+                        "total_leetify_3k": _safe_int(row.get("total_leetify_3k")),
+                        "total_leetify_4k": _safe_int(row.get("total_leetify_4k")),
+                        "total_leetify_5k": _safe_int(row.get("total_leetify_5k")),
+                        "total_mvps": _safe_int(row.get("total_mvps")),
+                        "rating_aim": round(_safe_float(row.get("rating_aim")), 1),
+                        "rating_positioning": round(_safe_float(row.get("rating_positioning")), 1),
+                        "rating_utility": round(_safe_float(row.get("rating_utility")), 1),
+                        "rating_clutch": round(_safe_float(row.get("rating_clutch")), 4),
+                        "rating_opening": round(_safe_float(row.get("rating_opening")), 4),
+                        "rank_premier": _safe_int(row.get("rank_premier")),
+                        "rank_faceit": _safe_int(row.get("rank_faceit")),
+                        "rank_faceit_elo": _safe_int(row.get("rank_faceit_elo")),
+                        "stat_ct_opening_duel": round(_safe_float(row.get("stat_ct_opening_duel")), 1),
+                        "stat_t_opening_duel": round(_safe_float(row.get("stat_t_opening_duel")), 1),
                     }
                 )
             )
@@ -568,12 +663,47 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
             if m_rows:
                 slices[f"{platform}::{m}"] = m_rows
 
+    profiles_list: List[Dict[str, Any]] = []
+    try:
+        prof_df = get_leetify_profiles()
+        if prof_df is not None and not prof_df.empty:
+            for _, row in prof_df.iterrows():
+                profiles_list.append(
+                    sanitize_for_json(
+                        {
+                            "nick": str(row.get("nick") or ""),
+                            "player_id": _safe_int(row.get("player_id")),
+                            "winrate": round(_safe_float(row.get("winrate")), 1),
+                            "total_matches": _safe_int(row.get("total_matches")),
+                            "rank_leetify": round(_safe_float(row.get("rank_leetify")), 2),
+                            "rank_premier": _safe_int(row.get("rank_premier")),
+                            "rank_faceit": _safe_int(row.get("rank_faceit")),
+                            "rank_faceit_elo": _safe_int(row.get("rank_faceit_elo")),
+                            "rank_wingman": _safe_int(row.get("rank_wingman")),
+                            "rating_aim": round(_safe_float(row.get("rating_aim")), 1),
+                            "rating_positioning": round(_safe_float(row.get("rating_positioning")), 1),
+                            "rating_utility": round(_safe_float(row.get("rating_utility")), 1),
+                            "rating_clutch": round(_safe_float(row.get("rating_clutch")), 4),
+                            "rating_opening": round(_safe_float(row.get("rating_opening")), 4),
+                            "rating_ct_leetify": round(_safe_float(row.get("rating_ct_leetify")), 2),
+                            "rating_t_leetify": round(_safe_float(row.get("rating_t_leetify")), 2),
+                            "stat_ct_opening_duel": round(_safe_float(row.get("stat_ct_opening_duel")), 1),
+                            "stat_t_opening_duel": round(_safe_float(row.get("stat_t_opening_duel")), 1),
+                            "stat_accuracy_enemy_spotted": round(_safe_float(row.get("stat_accuracy_enemy_spotted")), 1),
+                            "stat_reaction_time_ms": round(_safe_float(row.get("stat_reaction_time_ms")), 0),
+                        }
+                    )
+                )
+    except Exception:
+        profiles_list = []
+
     payload = sanitize_for_json(
         {
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "platforms": list(PLATFORMS),
             "monthsByPlatform": months_by_platform,
             "slices": slices,
+            "profiles": profiles_list,
         }
     )
     out_file = Path(output_path)
@@ -582,11 +712,16 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
     return payload
 
 
-def build_matches_list(matches_df: Optional[pd.DataFrame], limit: int = 150) -> List[Dict[str, Any]]:
+def build_matches_list(
+    matches_df: Optional[pd.DataFrame],
+    limit: int = 150,
+    insights_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     """Group player-match rows by unique match_id into match cards with squad breakdown."""
     if matches_df is None or matches_df.empty:
         return []
 
+    insights_lookup = insights_map or {}
     grouped: Dict[str, Dict[str, Any]] = {}
     ordered_ids: List[str] = []
 
@@ -598,6 +733,7 @@ def build_matches_list(matches_df: Optional[pd.DataFrame], limit: int = 150) -> 
             if len(ordered_ids) >= limit:
                 continue
             ordered_ids.append(mid)
+            ins = insights_lookup.get(mid) or {}
             grouped[mid] = {
                 "match_id": mid,
                 "month": str(row.get("month") or ""),
@@ -607,7 +743,12 @@ def build_matches_list(matches_df: Optional[pd.DataFrame], limit: int = 150) -> 
                 "score_b": _safe_int(row.get("score_b")),
                 "win": _safe_int(row.get("win")),
                 "rating_diff": round(_safe_float(row.get("rating_diff")), 2),
+                "played_at": str(row.get("played_at") or ""),
                 "updated_at": str(row.get("updated_at") or ""),
+                "match_archetype": str(ins.get("match_archetype_key") or ""),
+                "insights": ins.get("insights") if isinstance(ins.get("insights"), list) else [],
+                "pistol_wins_a": _safe_int(ins.get("pistol_wins_a")),
+                "pistol_wins_b": _safe_int(ins.get("pistol_wins_b")),
                 "squad": [],
             }
         nick = str(row.get("player_nick") or row.get("nick") or "")
@@ -636,6 +777,11 @@ def export_matches_data(output_path: str = "web/src/data/matches.json", limit: i
     months_by_platform: Dict[str, List[str]] = {}
     matches_by_platform: Dict[str, List[Dict[str, Any]]] = {}
 
+    try:
+        insights_map = get_all_gc_match_insights()
+    except Exception:
+        insights_map = {}
+
     for platform in PLATFORMS:
         try:
             months = list(get_all_months(platform=platform))
@@ -646,7 +792,7 @@ def export_matches_data(output_path: str = "web/src/data/matches.json", limit: i
             df = get_matches_by_month(None, None, platform=platform)
         except TypeError:
             df = get_matches_by_month(None, None)
-        matches_by_platform[platform] = build_matches_list(df, limit=limit)
+        matches_by_platform[platform] = build_matches_list(df, limit=limit, insights_map=insights_map)
 
     payload = sanitize_for_json(
         {

@@ -4,7 +4,18 @@ on:
   schedule:
     # Executa a cada 6 horas automaticamente
     - cron: '0 */6 * * *'
-  workflow_dispatch: # Permite disparar manualmente pelo botão no GitHub
+  workflow_dispatch: # Permite disparar manualmente pelo botão no GitHub ou via .bat
+    inputs:
+      new_matches:
+        description: 'Quantidade de novas partidas únicas sincronizadas localmente'
+        required: false
+        default: '0'
+        type: string
+      trigger_source:
+        description: 'Origem do disparo'
+        required: false
+        default: 'manual'
+        type: string
 
 jobs:
   update-stats:
@@ -41,23 +52,31 @@ jobs:
         env:
           LEETIFY_API_KEY: ${{ secrets.LEETIFY_API_KEY }}
         run: |
-          count_matches() {
-            python -c "import os, sqlite3; print(sqlite3.connect('gc_stats.db').execute('SELECT COUNT(*) FROM matches').fetchone()[0] if os.path.exists('gc_stats.db') else 0)"
+          count_unique() {
+            python -c "import os, sqlite3; print(sqlite3.connect('gc_stats.db').execute(\"SELECT COUNT(DISTINCT match_id) FROM matches WHERE match_id IS NOT NULL AND TRIM(CAST(match_id AS TEXT)) NOT IN ('', 'None')\").fetchone()[0] if os.path.exists('gc_stats.db') else 0)"
           }
-          BEFORE=$(count_matches)
+          count_rows() {
+            python -c "import os, sqlite3; print(sqlite3.connect('gc_stats.db').execute(\"SELECT COUNT(*) FROM matches WHERE match_id IS NOT NULL AND TRIM(CAST(match_id AS TEXT)) NOT IN ('', 'None')\").fetchone()[0] if os.path.exists('gc_stats.db') else 0)"
+          }
+          BEFORE_UNIQUE=$(count_unique)
+          BEFORE_ROWS=$(count_rows)
           if [ -f config.json ]; then
-            python sync_now.py
+            python sync_now.py --no-push
           else
             echo "config.json ausente; pulando sync_now.py e seguindo com o banco atual."
           fi
-          AFTER=$(count_matches)
-          NEW_ROWS=$((AFTER - BEFORE))
-          echo "Partidas no banco: antes=${BEFORE}, depois=${AFTER}, novas=${NEW_ROWS}"
-          if [ "$NEW_ROWS" -gt 0 ]; then
+          python -c "from database import init_db, checkpoint_db; init_db(); checkpoint_db()"
+          AFTER_UNIQUE=$(count_unique)
+          AFTER_ROWS=$(count_rows)
+          NEW_UNIQUE=$((AFTER_UNIQUE - BEFORE_UNIQUE))
+          NEW_ROWS=$((AFTER_ROWS - BEFORE_ROWS))
+          echo "Partidas no banco: unicas=${BEFORE_UNIQUE}->${AFTER_UNIQUE} (+${NEW_UNIQUE}) | linhas=${BEFORE_ROWS}->${AFTER_ROWS} (+${NEW_ROWS})"
+          if [ "$NEW_UNIQUE" -gt 0 ] || [ "$NEW_ROWS" -gt 0 ]; then
             echo "has_new_matches=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_new_matches=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "new_unique_matches=${NEW_UNIQUE}" >> "$GITHUB_OUTPUT"
           echo "new_rows=${NEW_ROWS}" >> "$GITHUB_OUTPUT"
 
       - name: Commit e Push do Banco Atualizado
@@ -101,33 +120,17 @@ jobs:
         if: ${{ steps.sync.outputs.has_new_matches == 'true' || github.event_name == 'workflow_dispatch' }}
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CI_NEW_MATCHES: ${{ steps.sync.outputs.new_unique_matches }}
+          INPUT_NEW_MATCHES: ${{ inputs.new_matches }}
+          INPUT_TRIGGER_SOURCE: ${{ inputs.trigger_source }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -n "$DISCORD_WEBHOOK_URL" ]; then
-            python - <<'PY'
-          import json, os, requests
-          data = json.load(open("web/src/data/squad-poc.json", encoding="utf-8"))
-          s = data["slices"]["TODOS::ALL"]
-          t = s["totals"]
-          form = s["recentForm"]
-          payload = {
-              "embeds": [{
-                  "title": "🎯 CS2 Discordial — Estatísticas Atualizadas",
-                  "url": "https://cs2-discordial.pages.dev",
-                  "color": 16347926,
-                  "description": "Painel atualizado automaticamente com os dados mais recentes da Gamers Club e Leetify.",
-                  "fields": [
-                      {"name": "Partidas do Time", "value": f"{t['unique_matches']:,}".replace(",", "."), "inline": True},
-                      {"name": "Win Rate", "value": f"{t['unique_win_rate']:.1f}%", "inline": True},
-                      {"name": "ADR Médio", "value": f"{t['adr']:.1f}", "inline": True},
-                      {"name": "Forma Recente", "value": f"{form['wins']}V - {form['losses']}D ({form['streak_label']})", "inline": False},
-                  ],
-                  "footer": {"text": "cs2-discordial.pages.dev"}
-              }]
-          }
-          r = requests.post(os.environ["DISCORD_WEBHOOK_URL"], json=payload, timeout=15)
-          r.raise_for_status()
-          print("Discord notificado:", r.status_code)
-          PY
+            CI_CNT="${CI_NEW_MATCHES:-0}"
+            IN_CNT="${INPUT_NEW_MATCHES:-0}"
+            TOTAL_NEW=$(( CI_CNT > IN_CNT ? CI_CNT : IN_CNT ))
+            SOURCE="${INPUT_TRIGGER_SOURCE:-$EVENT_NAME}"
+            python discord_notifier.py --new-matches "$TOTAL_NEW" --trigger-source "$SOURCE"
           else
             echo "Secret DISCORD_WEBHOOK_URL não configurado. Pulando notificação."
           fi
