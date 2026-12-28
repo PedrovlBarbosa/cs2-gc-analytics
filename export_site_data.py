@@ -20,6 +20,7 @@ from database import (
     CORE_PLAYERS,
     get_all_gc_match_insights,
     get_all_months,
+    get_all_players,
     get_core_players_stats,
     get_core_squad_totals,
     get_gc_advanced_squad_stats,
@@ -339,11 +340,71 @@ def export_maps_data(output_path: str = "web/src/data/maps.json") -> Dict[str, A
             if m_slice:
                 slices[f"{platform}::{month}"] = m_slice
 
+    def _safe_json_list(raw_val: Any) -> List[Any]:
+        if isinstance(raw_val, list):
+            return raw_val
+        if isinstance(raw_val, str) and raw_val.strip():
+            try:
+                parsed = json.loads(raw_val)
+                return parsed if isinstance(parsed, list) else []
+            except (ValueError, TypeError):
+                return []
+        return []
+
+    steam_to_nick: Dict[str, str] = {}
+    try:
+        all_p_df = get_all_players()
+        if all_p_df is not None and not all_p_df.empty and "steam_id" in all_p_df.columns:
+            for _, prow in all_p_df.iterrows():
+                sid = str(prow.get("steam_id") or "").strip()
+                if sid:
+                    steam_to_nick[sid] = str(prow.get("nick") or "")
+    except Exception:
+        steam_to_nick = {}
+
     profiles_list: List[Dict[str, Any]] = []
     try:
         prof_df = get_leetify_profiles()
         if prof_df is not None and not prof_df.empty:
             for _, row in prof_df.iterrows():
+                comp_raw = _safe_json_list(row.get("competitive_ranks_json"))
+                comp_ranks = sorted(
+                    [
+                        {"map_name": str(r.get("map_name") or ""), "rank": _safe_int(r.get("rank"))}
+                        for r in comp_raw
+                        if isinstance(r, dict) and _safe_int(r.get("rank")) > 0
+                    ],
+                    key=lambda item: item["rank"],
+                    reverse=True,
+                )
+                bans_list = _safe_json_list(row.get("bans_json"))
+                tm_raw = _safe_json_list(row.get("recent_teammates_json"))
+                teammates = [
+                    {
+                        "steam64_id": str(tm.get("steam64_id") or ""),
+                        "nick": steam_to_nick.get(str(tm.get("steam64_id") or ""), ""),
+                        "recent_matches_count": _safe_int(tm.get("recent_matches_count")),
+                    }
+                    for tm in tm_raw
+                    if isinstance(tm, dict)
+                ]
+                rm_raw = _safe_json_list(row.get("recent_matches_json"))
+                premier_history = sorted(
+                    [
+                        {
+                            "date": str(rm.get("finished_at") or "")[:10],
+                            "finished_at": str(rm.get("finished_at") or ""),
+                            "rank": _safe_int(rm.get("rank")),
+                            "map": str(rm.get("map_name") or ""),
+                            "outcome": str(rm.get("outcome") or ""),
+                        }
+                        for rm in rm_raw
+                        if isinstance(rm, dict)
+                        and str(rm.get("rank_type") or "").lower() == "premier"
+                        and _safe_int(rm.get("rank")) > 0
+                    ],
+                    key=lambda item: item["finished_at"],
+                )
                 profiles_list.append(
                     sanitize_for_json(
                         {
@@ -356,6 +417,7 @@ def export_maps_data(output_path: str = "web/src/data/maps.json") -> Dict[str, A
                             "rank_faceit": _safe_int(row.get("rank_faceit")),
                             "rank_faceit_elo": _safe_int(row.get("rank_faceit_elo")),
                             "rank_wingman": _safe_int(row.get("rank_wingman")),
+                            "competitive_ranks": comp_ranks,
                             "rating_aim": round(_safe_float(row.get("rating_aim")), 1),
                             "rating_positioning": round(_safe_float(row.get("rating_positioning")), 1),
                             "rating_utility": round(_safe_float(row.get("rating_utility")), 1),
@@ -365,8 +427,23 @@ def export_maps_data(output_path: str = "web/src/data/maps.json") -> Dict[str, A
                             "rating_t_leetify": round(_safe_float(row.get("rating_t_leetify")), 2),
                             "stat_ct_opening_duel": round(_safe_float(row.get("stat_ct_opening_duel")), 1),
                             "stat_t_opening_duel": round(_safe_float(row.get("stat_t_opening_duel")), 1),
+                            "stat_ct_opening_aggression": round(_safe_float(row.get("stat_ct_opening_aggression")), 1),
+                            "stat_t_opening_aggression": round(_safe_float(row.get("stat_t_opening_aggression")), 1),
                             "stat_accuracy_enemy_spotted": round(_safe_float(row.get("stat_accuracy_enemy_spotted")), 1),
                             "stat_reaction_time_ms": round(_safe_float(row.get("stat_reaction_time_ms")), 0),
+                            "stat_counter_strafe": round(_safe_float(row.get("stat_counter_strafe")), 1),
+                            "stat_preaim": round(_safe_float(row.get("stat_preaim")), 1),
+                            "stat_spray_accuracy": round(_safe_float(row.get("stat_spray_accuracy")), 1),
+                            "stat_trade_kills_pct": round(_safe_float(row.get("stat_trade_kills_pct")), 1),
+                            "stat_traded_deaths_pct": round(_safe_float(row.get("stat_traded_deaths_pct")), 1),
+                            "stat_flash_foe_avg_duration": round(_safe_float(row.get("stat_flash_foe_avg_duration")), 2),
+                            "stat_flash_leading_to_kill": round(_safe_float(row.get("stat_flash_leading_to_kill")), 2),
+                            "stat_he_foes_damage_avg": round(_safe_float(row.get("stat_he_foes_damage_avg")), 1),
+                            "stat_he_friends_damage_avg": round(_safe_float(row.get("stat_he_friends_damage_avg")), 1),
+                            "stat_utility_on_death_avg": round(_safe_float(row.get("stat_utility_on_death_avg")), 1),
+                            "bans": bans_list,
+                            "recent_teammates": teammates,
+                            "premier_history": premier_history,
                         }
                     )
                 )
@@ -673,6 +750,27 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
                         "total_leetify_4k": _safe_int(row.get("total_leetify_4k")),
                         "total_leetify_5k": _safe_int(row.get("total_leetify_5k")),
                         "total_mvps": _safe_int(row.get("total_mvps")),
+                        "banned_matches_count": _safe_int(row.get("banned_matches_count")),
+                        "total_leetify_assists": _safe_int(row.get("total_leetify_assists")),
+                        "total_shots_fired": _safe_int(row.get("total_shots_fired")),
+                        "total_shots_hit_foe": _safe_int(row.get("total_shots_hit_foe")),
+                        "total_shots_hit_foe_head": _safe_int(row.get("total_shots_hit_foe_head")),
+                        "total_shots_hit_friend": _safe_int(row.get("total_shots_hit_friend")),
+                        "total_shots_hit_friend_head": _safe_int(row.get("total_shots_hit_friend_head")),
+                        "avg_shots_hit_friend": round(_safe_float(row.get("avg_shots_hit_friend")), 1),
+                        "total_cs_shots_good": _safe_int(row.get("total_cs_shots_good")),
+                        "total_cs_shots_bad": _safe_int(row.get("total_cs_shots_bad")),
+                        "total_he_thrown": _safe_int(row.get("total_he_thrown")),
+                        "total_molotov_thrown": _safe_int(row.get("total_molotov_thrown")),
+                        "total_smoke_thrown": _safe_int(row.get("total_smoke_thrown")),
+                        "total_flash_thrown": _safe_int(row.get("total_flash_thrown")),
+                        "total_trade_kill_opps": _safe_int(row.get("total_trade_kill_opps")),
+                        "total_trade_kills_succeed": _safe_int(row.get("total_trade_kills_succeed")),
+                        "total_traded_death_opps": _safe_int(row.get("total_traded_death_opps")),
+                        "total_traded_deaths_succeed": _safe_int(row.get("total_traded_deaths_succeed")),
+                        "avg_trade_opp_per_round": round(_safe_float(row.get("avg_trade_opp_per_round")), 2),
+                        "avg_trade_attempts_pct": round(_safe_float(row.get("avg_trade_attempts_pct")), 1),
+                        "avg_traded_attempts_pct": round(_safe_float(row.get("avg_traded_attempts_pct")), 1),
                         "rating_aim": round(_safe_float(row.get("rating_aim")), 1),
                         "rating_positioning": round(_safe_float(row.get("rating_positioning")), 1),
                         "rating_utility": round(_safe_float(row.get("rating_utility")), 1),
@@ -681,8 +779,12 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
                         "rank_premier": _safe_int(row.get("rank_premier")),
                         "rank_faceit": _safe_int(row.get("rank_faceit")),
                         "rank_faceit_elo": _safe_int(row.get("rank_faceit_elo")),
+                        "rank_wingman": _safe_int(row.get("rank_wingman")),
+                        "rank_leetify": round(_safe_float(row.get("rank_leetify")), 2),
                         "stat_ct_opening_duel": round(_safe_float(row.get("stat_ct_opening_duel")), 1),
                         "stat_t_opening_duel": round(_safe_float(row.get("stat_t_opening_duel")), 1),
+                        "stat_ct_opening_aggression": round(_safe_float(row.get("stat_ct_opening_aggression")), 1),
+                        "stat_t_opening_aggression": round(_safe_float(row.get("stat_t_opening_aggression")), 1),
                     }
                 )
             )
@@ -701,11 +803,71 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
             if m_rows:
                 slices[f"{platform}::{m}"] = m_rows
 
+    def _safe_json_list(raw_val: Any) -> List[Any]:
+        if isinstance(raw_val, list):
+            return raw_val
+        if isinstance(raw_val, str) and raw_val.strip():
+            try:
+                parsed = json.loads(raw_val)
+                return parsed if isinstance(parsed, list) else []
+            except (ValueError, TypeError):
+                return []
+        return []
+
+    steam_to_nick: Dict[str, str] = {}
+    try:
+        all_p_df = get_all_players()
+        if all_p_df is not None and not all_p_df.empty and "steam_id" in all_p_df.columns:
+            for _, prow in all_p_df.iterrows():
+                sid = str(prow.get("steam_id") or "").strip()
+                if sid:
+                    steam_to_nick[sid] = str(prow.get("nick") or "")
+    except Exception:
+        steam_to_nick = {}
+
     profiles_list: List[Dict[str, Any]] = []
     try:
         prof_df = get_leetify_profiles()
         if prof_df is not None and not prof_df.empty:
             for _, row in prof_df.iterrows():
+                comp_raw = _safe_json_list(row.get("competitive_ranks_json"))
+                comp_ranks = sorted(
+                    [
+                        {"map_name": str(r.get("map_name") or ""), "rank": _safe_int(r.get("rank"))}
+                        for r in comp_raw
+                        if isinstance(r, dict) and _safe_int(r.get("rank")) > 0
+                    ],
+                    key=lambda item: item["rank"],
+                    reverse=True,
+                )
+                bans_list = _safe_json_list(row.get("bans_json"))
+                tm_raw = _safe_json_list(row.get("recent_teammates_json"))
+                teammates = [
+                    {
+                        "steam64_id": str(tm.get("steam64_id") or ""),
+                        "nick": steam_to_nick.get(str(tm.get("steam64_id") or ""), ""),
+                        "recent_matches_count": _safe_int(tm.get("recent_matches_count")),
+                    }
+                    for tm in tm_raw
+                    if isinstance(tm, dict)
+                ]
+                rm_raw = _safe_json_list(row.get("recent_matches_json"))
+                premier_history = sorted(
+                    [
+                        {
+                            "date": str(rm.get("finished_at") or "")[:10],
+                            "finished_at": str(rm.get("finished_at") or ""),
+                            "rank": _safe_int(rm.get("rank")),
+                            "map": str(rm.get("map_name") or ""),
+                            "outcome": str(rm.get("outcome") or ""),
+                        }
+                        for rm in rm_raw
+                        if isinstance(rm, dict)
+                        and str(rm.get("rank_type") or "").lower() == "premier"
+                        and _safe_int(rm.get("rank")) > 0
+                    ],
+                    key=lambda item: item["finished_at"],
+                )
                 profiles_list.append(
                     sanitize_for_json(
                         {
@@ -718,6 +880,7 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
                             "rank_faceit": _safe_int(row.get("rank_faceit")),
                             "rank_faceit_elo": _safe_int(row.get("rank_faceit_elo")),
                             "rank_wingman": _safe_int(row.get("rank_wingman")),
+                            "competitive_ranks": comp_ranks,
                             "rating_aim": round(_safe_float(row.get("rating_aim")), 1),
                             "rating_positioning": round(_safe_float(row.get("rating_positioning")), 1),
                             "rating_utility": round(_safe_float(row.get("rating_utility")), 1),
@@ -727,8 +890,23 @@ def export_leetify_data(output_path: str = "web/src/data/leetify.json") -> Dict[
                             "rating_t_leetify": round(_safe_float(row.get("rating_t_leetify")), 2),
                             "stat_ct_opening_duel": round(_safe_float(row.get("stat_ct_opening_duel")), 1),
                             "stat_t_opening_duel": round(_safe_float(row.get("stat_t_opening_duel")), 1),
+                            "stat_ct_opening_aggression": round(_safe_float(row.get("stat_ct_opening_aggression")), 1),
+                            "stat_t_opening_aggression": round(_safe_float(row.get("stat_t_opening_aggression")), 1),
                             "stat_accuracy_enemy_spotted": round(_safe_float(row.get("stat_accuracy_enemy_spotted")), 1),
                             "stat_reaction_time_ms": round(_safe_float(row.get("stat_reaction_time_ms")), 0),
+                            "stat_counter_strafe": round(_safe_float(row.get("stat_counter_strafe")), 1),
+                            "stat_preaim": round(_safe_float(row.get("stat_preaim")), 1),
+                            "stat_spray_accuracy": round(_safe_float(row.get("stat_spray_accuracy")), 1),
+                            "stat_trade_kills_pct": round(_safe_float(row.get("stat_trade_kills_pct")), 1),
+                            "stat_traded_deaths_pct": round(_safe_float(row.get("stat_traded_deaths_pct")), 1),
+                            "stat_flash_foe_avg_duration": round(_safe_float(row.get("stat_flash_foe_avg_duration")), 2),
+                            "stat_flash_leading_to_kill": round(_safe_float(row.get("stat_flash_leading_to_kill")), 2),
+                            "stat_he_foes_damage_avg": round(_safe_float(row.get("stat_he_foes_damage_avg")), 1),
+                            "stat_he_friends_damage_avg": round(_safe_float(row.get("stat_he_friends_damage_avg")), 1),
+                            "stat_utility_on_death_avg": round(_safe_float(row.get("stat_utility_on_death_avg")), 1),
+                            "bans": bans_list,
+                            "recent_teammates": teammates,
+                            "premier_history": premier_history,
                         }
                     )
                 )
@@ -897,9 +1075,12 @@ def build_matches_list(
                 "prob_win_b": round(_safe_float(ins.get("prob_win_b")), 1),
                 "demo_url": str(ins.get("demo_url") or ""),
                 "rounds": ins.get("rounds") if isinstance(ins.get("rounds"), list) else [],
+                "has_banned_player": _safe_int(row.get("has_banned_player")),
                 "has_gc_details": False,
                 "squad": [],
             }
+        if _safe_int(row.get("has_banned_player")) > 0:
+            grouped[mid]["has_banned_player"] = 1
         nick = str(row.get("player_nick") or row.get("nick") or "")
         if nick:
             pid = _safe_int(row.get("player_id"))
@@ -913,10 +1094,16 @@ def build_matches_list(
             base_player = {
                 "nick": nick,
                 "kills": _safe_int(row.get("kills")),
+                "assists": _safe_int(row.get("leetify_assists")),
                 "deaths": _safe_int(row.get("deaths")),
                 "adr": round(_safe_float(row.get("adr")), 1),
                 "hs_percent": round(_safe_float(row.get("hs_percent")), 1),
                 "gc_rating": round(_safe_float(row.get("gc_rating")), 2),
+                "leetify_rating": round(_safe_float(row.get("leetify_rating")), 2),
+                "reaction_time": round(_safe_float(row.get("reaction_time")), 0),
+                "preaim": round(_safe_float(row.get("preaim")), 1),
+                "counter_strafe_pct": round(_safe_float(row.get("counter_strafe_pct")), 1),
+                "mvps": _safe_int(row.get("mvps")),
                 "rating_diff": round(_safe_float(row.get("rating_diff")), 2),
                 "rating_points": _safe_int(row.get("rating_points")),
             }

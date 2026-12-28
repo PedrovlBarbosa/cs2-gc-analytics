@@ -370,12 +370,15 @@ def render_tab_matches(
             f" &nbsp;•&nbsp; <span style='color:#38bdf8; font-size:0.85rem;'>"
             f"{float(match_insights['prob_win_a']):.1f}% de vitória</span>"
         )
+    banned_badge = ""
+    if m_first is not None and int(m_first.get("has_banned_player") or 0) == 1:
+        banned_badge = " &nbsp;•&nbsp; <span style='color:#f87171; font-weight:700; font-size:0.85rem;'>🚫 Cheater Banido</span>"
 
     st.markdown(f"""
     <div style='background:linear-gradient(90deg, #18181b 0%, #111114 100%); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:12px 18px; margin-bottom:12px; font-variant-numeric:tabular-nums;'>
         <span style='font-size:1.25rem; font-weight:800; color:#fafafa;'>{m_map}</span> &nbsp;•&nbsp;
         <span style='font-size:1.35rem; font-weight:800; color:#f97316;'>{s_a}</span> <span style='color:#a1a1aa;'>x</span> <span style='font-size:1.35rem; font-weight:800; color:#38bdf8;'>{s_b}</span> &nbsp;•&nbsp;
-        <span style='color:#a1a1aa;'>{escape(t_a_name)} vs {escape(t_b_name)}</span>{match_arch_badge}{pistol_badge}{prob_badge}
+        <span style='color:#a1a1aa;'>{escape(t_a_name)} vs {escape(t_b_name)}</span>{match_arch_badge}{pistol_badge}{prob_badge}{banned_badge}
     </div>
     """, unsafe_allow_html=True)
 

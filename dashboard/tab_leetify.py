@@ -1,6 +1,8 @@
 """Tab 4: Advanced Leetify Telemetry & Aim Radar."""
 
+import json
 from typing import Optional
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
@@ -85,18 +87,56 @@ def render_tab_leetify(
     if profiles_df is not None and not profiles_df.empty:
         st.markdown("### 🏅 Ratings & Patentes Oficiais Leetify (`/v3/profile`)")
         p_cols = [
-            "nick", "rank_premier", "rank_faceit", "rank_faceit_elo",
-            "rating_aim", "rating_positioning", "rating_utility",
+            "nick", "rank_premier", "rank_faceit", "rank_faceit_elo", "rank_wingman",
+            "winrate", "rating_aim", "rating_positioning", "rating_utility",
             "rating_clutch", "rating_opening", "stat_ct_opening_duel", "stat_t_opening_duel",
+            "stat_ct_opening_aggression", "stat_t_opening_aggression",
         ]
         p_view = profiles_df[[c for c in p_cols if c in profiles_df.columns]].copy()
         st.dataframe(p_view.rename(columns={
             "nick": "Jogador", "rank_premier": "Premier", "rank_faceit": "FACEIT Lv",
-            "rank_faceit_elo": "FACEIT ELO", "rating_aim": "Aim (0-100)",
-            "rating_positioning": "Pos. (0-100)", "rating_utility": "Util (0-100)",
+            "rank_faceit_elo": "FACEIT ELO", "rank_wingman": "Wingman", "winrate": "WR (%)",
+            "rating_aim": "Aim (0-100)", "rating_positioning": "Pos. (0-100)", "rating_utility": "Util (0-100)",
             "rating_clutch": "Clutch", "rating_opening": "Opening",
-            "stat_ct_opening_duel": "CT Opening%", "stat_t_opening_duel": "TR Opening%",
+            "stat_ct_opening_duel": "CT Open%", "stat_t_opening_duel": "TR Open%",
+            "stat_ct_opening_aggression": "CT Aggr%", "stat_t_opening_aggression": "TR Aggr%",
         }).reset_index(drop=True), use_container_width=True)
+
+        # Patentes competitivas por mapa
+        if "competitive_ranks_json" in profiles_df.columns:
+            map_rows = []
+            for _, prow in profiles_df.iterrows():
+                try:
+                    ranks_list = json.loads(prow.get("competitive_ranks_json") or "[]")
+                except (ValueError, TypeError):
+                    ranks_list = []
+                active = [f"{str(r.get('map_name', '')).replace('de_', '').upper()}: {r.get('rank')}" for r in ranks_list if isinstance(r, dict) and int(r.get("rank") or 0) > 0]
+                if active:
+                    map_rows.append({"Jogador": prow["nick"], "Patentes por Mapa": " • ".join(active)})
+            if map_rows:
+                with st.expander("🗺️ Patentes Competitivas por Mapa (CS2)"):
+                    st.dataframe(pd.DataFrame(map_rows), use_container_width=True)
+
+        # Evolução do Premier Rating (recent_matches_json)
+        if "recent_matches_json" in profiles_df.columns:
+            prem_rows = []
+            for _, prow in profiles_df.iterrows():
+                try:
+                    rm_list = json.loads(prow.get("recent_matches_json") or "[]")
+                except (ValueError, TypeError):
+                    rm_list = []
+                for rm in rm_list:
+                    if isinstance(rm, dict) and str(rm.get("rank_type", "")).lower() == "premier" and int(rm.get("rank") or 0) > 0:
+                        prem_rows.append({
+                            "Jogador": prow["nick"],
+                            "Data": str(rm.get("finished_at", ""))[:10],
+                            "Premier": int(rm["rank"]),
+                        })
+            if prem_rows:
+                prem_df = pd.DataFrame(prem_rows).sort_values("Data")
+                fig_prem = px.line(prem_df, x="Data", y="Premier", color="Jogador", markers=True, title="📈 Evolução do CS Rating (Premier)")
+                style_plotly_figure(fig_prem, height=320)
+                st.plotly_chart(fig_prem, use_container_width=True)
         st.markdown("<br>", unsafe_allow_html=True)
     else:
         st.caption("ℹ️ Patentes (Premier/FACEIT) e Ratings 0–100 (Aim/Positioning/Utility) serão exibidos automaticamente após sincronizar com `LEETIFY_API_KEY`.")
@@ -332,3 +372,32 @@ def render_tab_leetify(
             )
             style_plotly_figure(fig_tf, height=320)
             st.plotly_chart(fig_tf, use_container_width=True)
+
+    extra_cols = [
+        c for c in (
+            "nick", "banned_matches_count", "total_shots_hit_friend", "total_shots_hit_friend_head",
+            "total_he_thrown", "total_molotov_thrown", "total_smoke_thrown", "total_flash_thrown",
+            "total_mvps", "total_leetify_2k", "total_leetify_3k", "total_leetify_4k", "total_leetify_5k",
+        )
+        if c in telemetry_df.columns
+    ]
+    if len(extra_cols) > 2:
+        st.markdown("### 🚫 Cheaters, Friendly Fire & Volume de Utilitárias")
+        st.dataframe(
+            telemetry_df[extra_cols].rename(columns={
+                "nick": "Jogador",
+                "banned_matches_count": "Partidas c/ Cheater",
+                "total_shots_hit_friend": "Tiros em Aliado",
+                "total_shots_hit_friend_head": "HS em Aliado",
+                "total_he_thrown": "HEs",
+                "total_molotov_thrown": "Molotovs",
+                "total_smoke_thrown": "Smokes",
+                "total_flash_thrown": "Flashes",
+                "total_mvps": "MVPs",
+                "total_leetify_2k": "2K",
+                "total_leetify_3k": "3K",
+                "total_leetify_4k": "4K",
+                "total_leetify_5k": "5K",
+            }).reset_index(drop=True),
+            use_container_width=True,
+        )

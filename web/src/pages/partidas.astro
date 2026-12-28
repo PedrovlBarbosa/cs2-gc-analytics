@@ -582,7 +582,7 @@ const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
       const headersByTab = {
         geral: match.has_gc_details
           ? ['Jogador', 'GC RATING', 'SWING', 'K', 'A', 'D', 'DIFF', 'ADR', 'KDR', 'KAST', 'RP', '']
-          : ['Jogador', 'GC RATING', 'K', 'D', 'DIFF', 'ADR', 'HS%'],
+          : ['Jogador', 'GC RATING', 'K', 'A', 'D', 'DIFF', 'ADR', 'HS%', 'Leetify', 'Reação', 'CS%', 'MVPs'],
         opening: ['Jogador', 'Duelos', 'Venc.', 'Perd.', 'Sucesso', 'CT (V/T)', 'TR (V/T)', 'Conv. Pós', 'Abert./R', 'Nota Opening'],
         trading: ['Jogador', 'Trades Feitos', 'Mortes Troc.', 'Taxa Troca', 'Tempo Méd.', 'Sem Troca', 'CT / TR', 'Nota Trading'],
         closing: ['Jogador', 'Situações', 'Vencidos', 'Aprov.', '1v1', '1vN', 'Maior Virada', 'Rounds', 'Nota Closing'],
@@ -648,10 +648,15 @@ const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
           }
           const diff = Number(p.diff ?? (Number(p.kills || 0) - Number(p.deaths || 0)));
           tr.appendChild(makeSimpleCell(p.kills ?? 0));
+          tr.appendChild(makeSimpleCell(p.assists ?? 0));
           tr.appendChild(makeSimpleCell(p.deaths ?? 0));
           tr.appendChild(makeSimpleCell(diff > 0 ? `+${diff}` : String(diff), `num tabular ${diff > 0 ? 'gc-diff-pos' : diff < 0 ? 'gc-diff-neg' : ''}`));
           tr.appendChild(makeSimpleCell(fmtDec(p.adr, 1)));
           tr.appendChild(makeSimpleCell(fmtPct(p.hs_percent, 1)));
+          tr.appendChild(makeSimpleCell(Number(p.leetify_rating || 0) !== 0 ? fmtDec(p.leetify_rating, 2) : '-'));
+          tr.appendChild(makeSimpleCell(Number(p.reaction_time || 0) > 0 ? `${Math.round(Number(p.reaction_time))} ms` : '-'));
+          tr.appendChild(makeSimpleCell(Number(p.counter_strafe_pct || 0) > 0 ? fmtPct(p.counter_strafe_pct, 1) : '-'));
+          tr.appendChild(makeSimpleCell(Number(p.mvps || 0) > 0 ? p.mvps : '-'));
         } else if (state.activeTab === 'opening') {
           const conv = Number(p.entry_won || 0) > 0 ? `${((Number(p.rounds_won_after_opening || 0) / Number(p.entry_won)) * 100).toFixed(0)}%` : '-';
           tr.appendChild(makeSimpleCell(p.entry_duels ?? 0));
@@ -746,6 +751,12 @@ const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
 
       const meta = document.createElement('div');
       meta.className = 'gc-top-meta';
+      if (Number(match.has_banned_player || 0) === 1) {
+        const bBadge = document.createElement('span');
+        bBadge.className = 'banned-badge';
+        bBadge.textContent = '🚫 Cheater Banido';
+        meta.appendChild(bBadge);
+      }
       if (match.match_archetype) {
         const pArch = document.createElement('span');
         pArch.className = 'pill pill-emerald';
@@ -873,6 +884,12 @@ const wr = matches.length ? ((wins / matches.length) * 100).toFixed(1) : '0.0';
           badge.className = `form-badge ${Number(m.win) === 1 ? 'w' : 'l'}`;
           badge.textContent = Number(m.win) === 1 ? 'W' : 'L';
           tdRes.appendChild(badge);
+          if (Number(m.has_banned_player || 0) === 1) {
+            const bTag = document.createElement('span');
+            bTag.className = 'banned-badge';
+            bTag.textContent = '🚫 Cheater';
+            tdRes.appendChild(bTag);
+          }
           tr.appendChild(tdRes);
 
           const cells = [

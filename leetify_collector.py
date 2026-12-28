@@ -179,6 +179,23 @@ def parse_leetify_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
         "stat_traded_deaths_pct": _ratio_to_pct(stats.get("traded_deaths_success_percentage"), 1),
         "stat_trade_opp_per_round": _safe_float_field(stats.get("trade_kill_opportunities_per_round"), 2),
         "stat_utility_on_death_avg": _safe_float_field(stats.get("utility_on_death_avg"), 1),
+        "bans": raw.get("bans") if isinstance(raw.get("bans"), list) else [],
+        "recent_teammates": raw.get("recent_teammates") if isinstance(raw.get("recent_teammates"), list) else [],
+        "recent_matches": [
+            {
+                "id": str(rm.get("id") or ""),
+                "finished_at": str(rm.get("finished_at") or ""),
+                "data_source": str(rm.get("data_source") or ""),
+                "outcome": str(rm.get("outcome") or ""),
+                "rank": _safe_int_field(rm.get("rank")),
+                "rank_type": str(rm.get("rank_type") or ""),
+                "map_name": str(rm.get("map_name") or ""),
+                "leetify_rating": _safe_float_field(rm.get("leetify_rating"), 4),
+                "score": rm.get("score") if isinstance(rm.get("score"), list) else [],
+            }
+            for rm in (raw.get("recent_matches") if isinstance(raw.get("recent_matches"), list) else [])[:30]
+            if isinstance(rm, dict)
+        ],
     }
 
 
@@ -298,6 +315,26 @@ def parse_leetify_player_stat(player_stat: Dict[str, Any]) -> Dict[str, Any]:
         "leetify_3k": _safe_int_field(player_stat.get("multi3k")),
         "leetify_4k": _safe_int_field(player_stat.get("multi4k")),
         "leetify_5k": _safe_int_field(player_stat.get("multi5k")),
+        "leetify_assists": _safe_int_field(player_stat.get("total_assists")),
+        "leetify_damage": _safe_int_field(player_stat.get("total_damage")),
+        "leetify_rounds_count": _safe_int_field(player_stat.get("rounds_count")),
+        "leetify_rounds_won": _safe_int_field(player_stat.get("rounds_won")),
+        "leetify_rounds_lost": _safe_int_field(player_stat.get("rounds_lost")),
+        "leetify_rounds_survived": _safe_int_field(player_stat.get("rounds_survived")),
+        "shots_fired_leetify": _safe_int_field(player_stat.get("shots_fired")),
+        "shots_fired_enemy_spotted": _safe_int_field(player_stat.get("shots_fired_enemy_spotted")),
+        "shots_hit_foe": _safe_int_field(player_stat.get("shots_hit_foe")),
+        "shots_hit_foe_head": _safe_int_field(player_stat.get("shots_hit_foe_head")),
+        "shots_hit_friend": _safe_int_field(player_stat.get("shots_hit_friend")),
+        "shots_hit_friend_head": _safe_int_field(player_stat.get("shots_hit_friend_head")),
+        "cs_shots_good": _safe_int_field(player_stat.get("counter_strafing_shots_good")),
+        "cs_shots_bad": _safe_int_field(player_stat.get("counter_strafing_shots_bad")),
+        "trade_kill_opps": _safe_int_field(player_stat.get("trade_kill_opportunities")),
+        "trade_kill_attempts_cnt": _safe_int_field(player_stat.get("trade_kill_attempts")),
+        "trade_kills_succeed": _safe_int_field(player_stat.get("trade_kills_succeed")),
+        "traded_death_opps": _safe_int_field(player_stat.get("traded_death_opportunities")),
+        "traded_death_attempts_cnt": _safe_int_field(player_stat.get("traded_death_attempts")),
+        "traded_deaths_succeed": _safe_int_field(player_stat.get("traded_deaths_succeed")),
     }
 
 def recalculate_steam_monthly_stats(player_id: int, month: str, db_path: str = DB_PATH):
@@ -398,6 +435,8 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
             stats_list = raw_m.get('stats', [])
             player_stat = next((s for s in stats_list if s.get('steam64_id') == sid), stats_list[0] if stats_list else {})
             parsed_telemetry = parse_leetify_player_stat(player_stat)
+            has_banned = 1 if raw_m.get('has_banned_player') else 0
+            parsed_telemetry["has_banned_player"] = has_banned
 
             rounds_won = player_stat.get('rounds_won', 0)
             rounds_lost = player_stat.get('rounds_lost', 0)
@@ -426,6 +465,8 @@ def sync_steam_matches(db_path: str = DB_PATH, enrich_gc: bool = True, force_all
                     if (
                         parsed_telemetry.get("accuracy_enemy_spotted", 0.0) > 0.0
                         or parsed_telemetry.get("rounds_survived_pct", 0.0) > 0.0
+                        or parsed_telemetry.get("shots_fired_leetify", 0) > 0
+                        or has_banned > 0
                     ):
                         steam_payload = {**parsed_telemetry, "played_at": finished_at}
                         if enrich_gc_match_telemetry(m_id, pid, steam_payload, db_path=db_path):

@@ -6,7 +6,6 @@ import leetifyData from '../data/leetify.json';
 const initialPlatform = 'TODOS';
 const initialMonth = 'ALL';
 const slices = leetifyData.slices as Record<string, Array<Record<string, any>>>;
-const profiles = ((leetifyData as any).profiles ?? []) as Array<Record<string, any>>;
 const rows = slices[`${initialPlatform}::${initialMonth}`] ?? [];
 const initialMonths = (leetifyData.monthsByPlatform as Record<string, string[]>)[initialPlatform] ?? [];
 
@@ -21,10 +20,6 @@ const topReact = topBy(rows, 'avg_reaction_time', true);
 const topCs = topBy(rows, 'avg_counter_strafe');
 const topPreaim = topBy(rows, 'avg_preaim', true);
 
-const ratingSorted = [...rows].sort((a, b) => Number(b.avg_leetify_rating || 0) - Number(a.avg_leetify_rating || 0));
-const csSorted = [...rows].sort((a, b) => Number(b.avg_counter_strafe || 0) - Number(a.avg_counter_strafe || 0));
-const maxRating = Math.max(5, ...ratingSorted.map((p) => Math.max(0, Number(p.avg_leetify_rating || 0))));
-
 const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
 const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
 ---
@@ -36,7 +31,7 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       <div>
         <div class="hero-kicker">CS2 Discordial • Aba 4</div>
         <h1 class="hero-title">Telemetria Avançada (Leetify)</h1>
-        <p class="hero-subtitle">Leetify Rating (CT/TR), Tempo de Reação, Preaim, Counter-Strafe e Spray Accuracy.</p>
+        <p class="hero-subtitle">Patentes por mapa, Evolução Premier, Mira, Trades, Utilitárias, Friendly Fire e detecção de Cheaters banidos.</p>
       </div>
       <div class="hero-actions">
         <span class="pill pill-orange" id="leet-pill-period">Todo o Histórico Consolidado</span>
@@ -86,161 +81,115 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       </article>
     </section>
 
-    <section class="two-col">
-      <article class="surface-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Leetify Rating</h2>
-            <p class="card-subtitle">Impacto médio medido pelo Leetify</p>
-          </div>
-        </div>
-        <div class="hbar-list" id="leet-bars-rating">
-          {ratingSorted.map((p) => (
-            <div class="hbar-row">
-              <span class="hbar-name">{p.nick}</span>
-              <div class="progress-track">
-                <div
-                  class="progress-fill"
-                  style={`width:${Math.max(4, Math.min(100, (Math.max(0, Number(p.avg_leetify_rating || 0)) / maxRating) * 100)).toFixed(1)}%;background:${Number(p.avg_leetify_rating) >= 0 ? '#f97316' : '#ef4444'};`}
-                ></div>
-              </div>
-              <span class="hbar-val tabular">{fmtDec(p.avg_leetify_rating, 2)}</span>
-            </div>
-          ))}
-        </div>
-      </article>
-
-      <article class="surface-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Counter-Strafe (%)</h2>
-            <p class="card-subtitle">Precisão de parada antes do disparo</p>
-          </div>
-        </div>
-        <div class="hbar-list" id="leet-bars-cs">
-          {csSorted.map((p) => (
-            <div class="hbar-row">
-              <span class="hbar-name">{p.nick}</span>
-              <div class="progress-track">
-                <div class="progress-fill" style={`width:${Math.min(100, Number(p.avg_counter_strafe || 0))}%;background:#10b981;`}></div>
-              </div>
-              <span class="hbar-val tabular">{fmtDec(p.avg_counter_strafe, 1)}%</span>
-            </div>
-          ))}
-        </div>
-      </article>
+    <section class="gc-tabs-bar" id="leet-tabs-bar" role="tablist" aria-label="Categorias Leetify">
+      <button type="button" class="gc-tab-btn is-active" role="tab" aria-selected="true" data-tab="perfil">
+        <span>PERFIL &amp; PATENTES</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="mira">
+        <span>MIRA &amp; MOVIMENTO</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="trades">
+        <span>TRADES &amp; IMPACTO</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="utility">
+        <span>UTILITÁRIAS</span>
+      </button>
+      <button type="button" class="gc-tab-btn" role="tab" aria-selected="false" data-tab="friendly">
+        <span>FRIENDLY FIRE</span>
+      </button>
     </section>
 
-    {profiles.length > 0 && (
-      <section class="surface-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Patentes & Ratings Oficiais Leetify</h2>
-            <p class="card-subtitle">Dados consolidados de /v3/profile (Premier, FACEIT, Aim/Positioning/Utility e Opening CT/TR)</p>
-          </div>
-          <span class="pill pill-emerald">{profiles.length} perfis</span>
-        </div>
-        <div class="table-wrap">
-          <table class="squad-table">
-            <thead>
-              <tr>
-                <th>Jogador</th>
-                <th class="num">Premier</th>
-                <th class="num">FACEIT</th>
-                <th class="num">Aim</th>
-                <th class="num">Pos.</th>
-                <th class="num">Utility</th>
-                <th class="num">CT Open%</th>
-                <th class="num">TR Open%</th>
-              </tr>
-            </thead>
-            <tbody>
-              {profiles.map((pr) => (
-                <tr>
-                  <td class="player-name">{pr.nick}</td>
-                  <td class="num tabular">{Number(pr.rank_premier) > 0 ? fmtInt(pr.rank_premier) : '-'}</td>
-                  <td class="num tabular">{Number(pr.rank_faceit) > 0 ? `Lv ${pr.rank_faceit} (${fmtInt(pr.rank_faceit_elo)})` : '-'}</td>
-                  <td class="num tabular">{fmtDec(pr.rating_aim, 1)}</td>
-                  <td class="num tabular">{fmtDec(pr.rating_positioning, 1)}</td>
-                  <td class="num tabular">{fmtDec(pr.rating_utility, 1)}</td>
-                  <td class="num tabular">{fmtDec(pr.stat_ct_opening_duel, 1)}%</td>
-                  <td class="num tabular">{fmtDec(pr.stat_t_opening_duel, 1)}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    )}
-
-    <section class="surface-card">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">Tabela Completa de Telemetria</h2>
-          <p class="card-subtitle">Clique nos cabeçalhos para ordenar</p>
-        </div>
-        <span class="pill tabular" id="leet-count-pill">{rows.length} jogadores</span>
-      </div>
-      <div class="table-wrap">
-        <table class="squad-table">
-          <thead>
-            <tr>
-              <th data-sort="nick">Jogador</th>
-              <th class="num" data-sort="analyzed_matches">Jogos</th>
-              <th class="num" data-sort="avg_leetify_rating">Leetify ↓</th>
-              <th class="num" data-sort="avg_ct_rating">CT</th>
-              <th class="num" data-sort="avg_t_rating">TR</th>
-              <th class="num" data-sort="avg_reaction_time">Reação</th>
-              <th class="num" data-sort="avg_preaim">Preaim</th>
-              <th class="num" data-sort="avg_counter_strafe">Counter-Strafe</th>
-              <th class="num" data-sort="avg_spray_accuracy">Spray</th>
-              <th class="num" data-sort="avg_accuracy_spotted">Spotted%</th>
-              <th class="num" data-sort="avg_accuracy_head">Head%</th>
-              <th class="num" data-sort="avg_survival_pct">Sobrev.%</th>
-              <th class="num" data-sort="avg_flash_leading_to_kill">Flash→Kill</th>
-              <th class="num" data-sort="avg_flash_hit_friend">Team Flash</th>
-              <th class="num" data-sort="avg_he_friends_damage">Team HE</th>
-              <th class="num" data-sort="avg_utility_waste">Util Waste</th>
-            </tr>
-          </thead>
-          <tbody id="leet-tbody">
-            {rows.map((p) => (
-              <tr>
-                <td class="player-name">{p.nick}</td>
-                <td class="num tabular">{fmtInt(p.analyzed_matches)}</td>
-                <td class="num tabular">{fmtDec(p.avg_leetify_rating, 2)}</td>
-                <td class="num tabular">{fmtDec(p.avg_ct_rating, 2)}</td>
-                <td class="num tabular">{fmtDec(p.avg_t_rating, 2)}</td>
-                <td class="num tabular">{fmtInt(p.avg_reaction_time)} ms</td>
-                <td class="num tabular">{fmtDec(p.avg_preaim, 1)}°</td>
-                <td class="num tabular">{fmtDec(p.avg_counter_strafe, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_spray_accuracy, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_accuracy_spotted, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_accuracy_head, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_survival_pct, 1)}%</td>
-                <td class="num tabular">{fmtDec(p.avg_flash_leading_to_kill, 2)}</td>
-                <td class="num tabular">{fmtDec(p.avg_flash_hit_friend, 1)}</td>
-                <td class="num tabular">{fmtDec(p.avg_he_friends_damage, 1)}</td>
-                <td class="num tabular">${fmtInt(p.avg_utility_waste)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <div id="leet-dynamic-content" class="gc-panel"></div>
   </main>
 
   <script id="leet-data" type="application/json" set:html={JSON.stringify(leetifyData)}></script>
   <script>
     const DATA = JSON.parse(document.getElementById('leet-data')?.textContent || '{}');
     const PLATFORM_LABELS = { TODOS: 'Todas as Plataformas', GC: 'Gamers Club', STEAM: 'Steam (Premier & MM)' };
-    const state = { platform: 'TODOS', month: 'ALL', sortKey: 'avg_leetify_rating', sortDir: 'desc' };
+    const state = { platform: 'TODOS', month: 'ALL', tab: 'perfil', sortKey: 'avg_leetify_rating', sortDir: 'desc' };
 
     const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
     const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
+    const fmtMap = (m) => String(m || '').replace(/^de_/, '').replace(/^cs_/, '').toUpperCase();
     const setText = (id, text) => {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
+    };
+
+    const TAB_DEFS = {
+      mira: {
+        title: 'Mira, Preaim & Counter-Strafe',
+        defaultSort: 'avg_counter_strafe',
+        bar1: { title: 'Tempo de Reação (ms)', sub: 'Menor é melhor (tempo até o primeiro dano)', key: 'avg_reaction_time', color: '#38bdf8', suffix: ' ms', digits: 0, min: 700, asc: true },
+        bar2: { title: 'Counter-Strafe (%)', sub: '% de tiros dados totalmente parado', key: 'avg_counter_strafe', color: '#10b981', suffix: '%', digits: 1, min: 100 },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_reaction_time', label: 'Reação', type: 'ms' },
+          { key: 'avg_preaim', label: 'Preaim', type: 'deg' },
+          { key: 'avg_counter_strafe', label: 'CS%', type: 'pct1' },
+          { key: 'total_cs_shots_good', label: 'CS Good/Bad', type: 'cs_ratio' },
+          { key: 'avg_spray_accuracy', label: 'Spray%', type: 'pct1' },
+          { key: 'avg_accuracy_spotted', label: 'Spotted%', type: 'pct1' },
+          { key: 'avg_accuracy_head', label: 'Head%', type: 'pct1' },
+          { key: 'total_shots_fired', label: 'Tiros/Acertos/HS', type: 'shots_ratio' },
+        ],
+      },
+      trades: {
+        title: 'Trades, Rating CT/TR & Multi-Kills',
+        defaultSort: 'avg_leetify_rating',
+        bar1: { title: 'Leetify Rating', sub: 'Impacto médio por round', key: 'avg_leetify_rating', color: '#f97316', suffix: '', digits: 2, min: 5, signed: true },
+        bar2: { title: 'Trade Kills (%)', sub: 'Eficiência em vingar mortes de aliados', key: 'avg_trade_kills', color: '#a855f7', suffix: '%', digits: 1, min: 100 },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_leetify_rating', label: 'Leetify', type: 'dec2' },
+          { key: 'avg_ct_rating', label: 'CT', type: 'dec2' },
+          { key: 'avg_t_rating', label: 'TR', type: 'dec2' },
+          { key: 'avg_trade_kills', label: 'Trade K%', type: 'pct1' },
+          { key: 'total_trade_kills_succeed', label: 'Trade (Ok/Opp)', type: 'tk_ratio' },
+          { key: 'avg_trade_attempts_pct', label: 'Trade Att%', type: 'pct1' },
+          { key: 'avg_traded_deaths', label: 'Mortes Troc%', type: 'pct1' },
+          { key: 'avg_survival_pct', label: 'Sobrev.%', type: 'pct1' },
+          { key: 'total_mvps', label: 'MVPs', type: 'int' },
+          { key: 'total_leetify_2k', label: '2K/3K/4K/5K', type: 'multi' },
+          { key: 'banned_matches_count', label: 'c/ Cheater', type: 'banned' },
+        ],
+      },
+      utility: {
+        title: 'Granadas, Flashes & Economia de Util',
+        defaultSort: 'avg_flash_leading_to_kill',
+        bar1: { title: 'Flash → Kill / Jogo', sub: 'Flashes que resultaram diretamente em abate', key: 'avg_flash_leading_to_kill', color: '#38bdf8', suffix: '', digits: 2, min: 3 },
+        bar2: { title: 'Desperdício na Morte ($)', sub: 'Menor é melhor (valor médio perdido ao morrer)', key: 'avg_utility_waste', color: '#ef4444', suffix: '', digits: 0, min: 500, prefix: '$', asc: true },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_flash_duration', label: 'Flash (s)', type: 'sec2' },
+          { key: 'avg_flash_leading_to_kill', label: 'Flash→Kill', type: 'dec2' },
+          { key: 'avg_flash_hit_foe', label: 'Inim. Ceg./j', type: 'dec1' },
+          { key: 'avg_he_damage', label: 'HE Dmg', type: 'dec1' },
+          { key: 'total_flash_thrown', label: 'Flashes', type: 'int' },
+          { key: 'total_smoke_thrown', label: 'Smokes', type: 'int' },
+          { key: 'total_he_thrown', label: 'HEs', type: 'int' },
+          { key: 'total_molotov_thrown', label: 'Molotovs', type: 'int' },
+          { key: 'avg_utility_waste', label: 'Waste ($)', type: 'money' },
+        ],
+      },
+      friendly: {
+        title: 'Friendly Fire & Partidas com Cheater Banido',
+        defaultSort: 'avg_flash_hit_friend',
+        bar1: { title: 'Team Flash / Jogo', sub: 'Aliados cegados por partida (menor é melhor)', key: 'avg_flash_hit_friend', color: '#f59e0b', suffix: '', digits: 1, min: 5 },
+        bar2: { title: 'Tiros em Aliados (Total)', sub: 'Total de disparos acertados em companheiros', key: 'total_shots_hit_friend', color: '#ef4444', suffix: '', digits: 0, min: 10 },
+        columns: [
+          { key: 'nick', label: 'Jogador', type: 'nick' },
+          { key: 'analyzed_matches', label: 'Jogos', type: 'int' },
+          { key: 'avg_flash_hit_friend', label: 'Team Flash/j', type: 'dec1' },
+          { key: 'avg_he_friends_damage', label: 'Team HE Dmg', type: 'dec1' },
+          { key: 'total_shots_hit_friend', label: 'Tiros em Aliado', type: 'int' },
+          { key: 'total_shots_hit_friend_head', label: 'HS em Aliado', type: 'int' },
+          { key: 'banned_matches_count', label: 'Partidas c/ Cheater', type: 'banned' },
+        ],
+      },
     };
 
     function populateMonths() {
@@ -262,9 +211,361 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       sel.value = state.month;
     }
 
-    function renderTable(rows) {
-      const tbody = document.getElementById('leet-tbody');
-      if (!tbody) return;
+    function createBarCard(rows, cfg) {
+      const card = document.createElement('article');
+      card.className = 'surface-card';
+      const hdr = document.createElement('div');
+      hdr.className = 'card-header';
+      const inner = document.createElement('div');
+      const h2 = document.createElement('h2');
+      h2.className = 'card-title';
+      h2.textContent = cfg.title;
+      const p = document.createElement('p');
+      p.className = 'card-subtitle';
+      p.textContent = cfg.sub;
+      inner.appendChild(h2);
+      inner.appendChild(p);
+      hdr.appendChild(inner);
+      card.appendChild(hdr);
+
+      const list = document.createElement('div');
+      list.className = 'hbar-list';
+      const sorted = [...rows].sort((a, b) => (cfg.asc ? (Number(a[cfg.key] || 99999) - Number(b[cfg.key] || 99999)) : (Number(b[cfg.key] || 0) - Number(a[cfg.key] || 0))));
+      const maxV = Math.max(cfg.min, ...sorted.map((x) => Math.abs(Number(x[cfg.key] || 0))));
+      for (const row of sorted) {
+        const raw = Number(row[cfg.key] || 0);
+        const hrow = document.createElement('div');
+        hrow.className = 'hbar-row';
+        const name = document.createElement('span');
+        name.className = 'hbar-name';
+        name.textContent = String(row.nick || '');
+        const track = document.createElement('div');
+        track.className = 'progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'progress-fill';
+        fill.style.width = `${Math.max(4, Math.min(100, (Math.abs(raw) / maxV) * 100)).toFixed(1)}%`;
+        fill.style.background = cfg.signed ? (raw >= 0 ? '#f97316' : '#ef4444') : cfg.color;
+        track.appendChild(fill);
+        const val = document.createElement('span');
+        val.className = 'hbar-val tabular';
+        val.textContent = `${cfg.prefix || ''}${fmtDec(raw, cfg.digits)}${cfg.suffix || ''}`;
+        hrow.appendChild(name);
+        hrow.appendChild(track);
+        hrow.appendChild(val);
+        list.appendChild(hrow);
+      }
+      card.appendChild(list);
+      return card;
+    }
+
+    function createPremierChartCard(profiles) {
+      const withHist = profiles.filter((pr) => Array.isArray(pr.premier_history) && pr.premier_history.length >= 2);
+      if (!withHist.length) return null;
+
+      const card = document.createElement('section');
+      card.className = 'surface-card';
+      const hdr = document.createElement('div');
+      hdr.className = 'card-header';
+      const inner = document.createElement('div');
+      const h2 = document.createElement('h2');
+      h2.className = 'card-title';
+      h2.textContent = 'Evolução do Premier Rating (CS2)';
+      const p = document.createElement('p');
+      p.className = 'card-subtitle';
+      p.textContent = 'Histórico recente retornado por /v3/profile (recent_matches)';
+      inner.appendChild(h2);
+      inner.appendChild(p);
+      hdr.appendChild(inner);
+      card.appendChild(hdr);
+
+      const colors = ['#f97316', '#38bdf8', '#10b981', '#a855f7', '#f59e0b', '#ec4899'];
+      const allVals = withHist.flatMap((pr) => pr.premier_history.map((h) => Number(h.rank || 0))).filter((v) => v > 0);
+      const minV = Math.max(0, Math.min(...allVals) - 500);
+      const maxV = Math.max(...allVals) + 500;
+      const range = Math.max(1000, maxV - minV);
+
+      const W = 760;
+      const H = 190;
+      const padL = 56;
+      const padR = 16;
+      const padT = 14;
+      const padB = 26;
+      const innerW = W - padL - padR;
+      const innerH = H - padT - padB;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.setAttribute('class', 'gc-round-svg');
+
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (i / 4) * innerH;
+        const v = Math.round(maxV - (i / 4) * range);
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', String(padL));
+        line.setAttribute('x2', String(W - padR));
+        line.setAttribute('y1', String(y));
+        line.setAttribute('y2', String(y));
+        line.setAttribute('stroke', 'rgba(255,255,255,0.06)');
+        svg.appendChild(line);
+        const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        lbl.setAttribute('x', String(padL - 8));
+        lbl.setAttribute('y', String(y + 4));
+        lbl.setAttribute('text-anchor', 'end');
+        lbl.setAttribute('fill', '#71717a');
+        lbl.setAttribute('font-size', '10');
+        lbl.textContent = v.toLocaleString('pt-BR');
+        svg.appendChild(lbl);
+      }
+
+      const legend = document.createElement('div');
+      legend.style.display = 'flex';
+      legend.style.flexWrap = 'wrap';
+      legend.style.gap = '10px';
+      legend.style.marginTop = '8px';
+      legend.style.fontSize = '0.78rem';
+
+      withHist.slice(0, 6).forEach((pr, idx) => {
+        const color = colors[idx % colors.length];
+        const pts = pr.premier_history.map((h, i, arr) => {
+          const x = padL + (arr.length > 1 ? (i / (arr.length - 1)) * innerW : innerW / 2);
+          const y = padT + (1 - (Number(h.rank) - minV) / range) * innerH;
+          return { x, y, h };
+        });
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+        poly.setAttribute('fill', 'none');
+        poly.setAttribute('stroke', color);
+        poly.setAttribute('stroke-width', '2');
+        poly.setAttribute('points', pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '));
+        svg.appendChild(poly);
+        for (const pt of pts) {
+          const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          c.setAttribute('cx', pt.x.toFixed(1));
+          c.setAttribute('cy', pt.y.toFixed(1));
+          c.setAttribute('r', '3');
+          c.setAttribute('fill', color);
+          const t = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+          t.textContent = `${pr.nick} • ${pt.h.date} • ${Number(pt.h.rank).toLocaleString('pt-BR')} (${pt.h.map})`;
+          c.appendChild(t);
+          svg.appendChild(c);
+        }
+        const leg = document.createElement('span');
+        leg.style.color = color;
+        leg.style.fontWeight = '700';
+        leg.textContent = `● ${pr.nick} (${Number(pr.premier_history[pr.premier_history.length - 1].rank).toLocaleString('pt-BR')})`;
+        legend.appendChild(leg);
+      });
+
+      const box = document.createElement('div');
+      box.className = 'chart-box';
+      box.appendChild(svg);
+      card.appendChild(box);
+      card.appendChild(legend);
+      return card;
+    }
+
+    function renderPerfilTab(container) {
+      const profiles = DATA.profiles || [];
+      if (!profiles.length) {
+        const empty = document.createElement('div');
+        empty.className = 'surface-card';
+        empty.textContent = 'Nenhum perfil Leetify sincronizado ainda.';
+        container.appendChild(empty);
+        return;
+      }
+
+      const card = document.createElement('section');
+      card.className = 'gc-board-card';
+      const hdr = document.createElement('div');
+      hdr.className = 'gc-board-header';
+      const h2 = document.createElement('h2');
+      h2.className = 'card-title';
+      h2.textContent = 'Patentes & Ratings Oficiais (/v3/profile)';
+      hdr.appendChild(h2);
+      const pill = document.createElement('span');
+      pill.className = 'pill pill-emerald';
+      pill.textContent = `${profiles.length} perfis`;
+      hdr.appendChild(pill);
+      card.appendChild(hdr);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      const tbl = document.createElement('table');
+      tbl.className = 'squad-table';
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of ['Jogador', 'Premier', 'FACEIT', 'Wingman', 'Leetify', 'WR%', 'Aim', 'Pos.', 'Util', 'Clutch', 'Opening', 'CT Open%', 'TR Open%', 'CT Aggr%', 'TR Aggr%']) {
+        const th = document.createElement('th');
+        if (h !== 'Jogador') th.className = 'num';
+        th.textContent = h;
+        hr.appendChild(th);
+      }
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+
+      const tb = document.createElement('tbody');
+      for (const pr of profiles) {
+        const tr = document.createElement('tr');
+        const vals = [
+          { t: String(pr.nick || ''), c: 'player-name' },
+          { t: Number(pr.rank_premier) > 0 ? fmtInt(pr.rank_premier) : '-', c: 'num tabular' },
+          { t: Number(pr.rank_faceit) > 0 ? `Lv ${pr.rank_faceit} (${fmtInt(pr.rank_faceit_elo)})` : '-', c: 'num tabular' },
+          { t: Number(pr.rank_wingman) > 0 ? `Lv ${pr.rank_wingman}` : '-', c: 'num tabular' },
+          { t: fmtDec(pr.rank_leetify, 2), c: 'num tabular' },
+          { t: `${fmtDec(pr.winrate, 1)}%`, c: 'num tabular' },
+          { t: fmtDec(pr.rating_aim, 1), c: 'num tabular' },
+          { t: fmtDec(pr.rating_positioning, 1), c: 'num tabular' },
+          { t: fmtDec(pr.rating_utility, 1), c: 'num tabular' },
+          { t: fmtDec(pr.rating_clutch, 3), c: 'num tabular' },
+          { t: fmtDec(pr.rating_opening, 3), c: 'num tabular' },
+          { t: `${fmtDec(pr.stat_ct_opening_duel, 1)}%`, c: 'num tabular' },
+          { t: `${fmtDec(pr.stat_t_opening_duel, 1)}%`, c: 'num tabular' },
+          { t: `${fmtDec(pr.stat_ct_opening_aggression, 1)}%`, c: 'num tabular' },
+          { t: `${fmtDec(pr.stat_t_opening_aggression, 1)}%`, c: 'num tabular' },
+        ];
+        for (const v of vals) {
+          const td = document.createElement('td');
+          td.className = v.c;
+          td.textContent = v.t;
+          tr.appendChild(td);
+        }
+        tb.appendChild(tr);
+      }
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      card.appendChild(wrap);
+      container.appendChild(card);
+
+      // Competitive Map Ranks
+      const withMaps = profiles.filter((pr) => Array.isArray(pr.competitive_ranks) && pr.competitive_ranks.length > 0);
+      if (withMaps.length) {
+        const mCard = document.createElement('section');
+        mCard.className = 'surface-card';
+        const mHdr = document.createElement('div');
+        mHdr.className = 'card-header';
+        const mh = document.createElement('h2');
+        mh.className = 'card-title';
+        mh.textContent = 'Patentes Competitivas por Mapa (CS2)';
+        mHdr.appendChild(mh);
+        mCard.appendChild(mHdr);
+        const grid = document.createElement('div');
+        grid.className = 'map-ranks-grid';
+        for (const pr of withMaps) {
+          const item = document.createElement('div');
+          item.className = 'gc-detail-card';
+          const title = document.createElement('div');
+          title.className = 'player-name';
+          title.textContent = String(pr.nick || '');
+          item.appendChild(title);
+          const chipRow = document.createElement('div');
+          chipRow.className = 'map-rank-row';
+          for (const mr of pr.competitive_ranks) {
+            const chip = document.createElement('span');
+            chip.className = 'map-rank-chip';
+            chip.textContent = `${fmtMap(mr.map_name)}: ${mr.rank}`;
+            chipRow.appendChild(chip);
+          }
+          item.appendChild(chipRow);
+          grid.appendChild(item);
+        }
+        mCard.appendChild(grid);
+        container.appendChild(mCard);
+      }
+
+      const premChart = createPremierChartCard(profiles);
+      if (premChart) container.appendChild(premChart);
+
+      // Recent Teammates & Bans
+      const withMeta = profiles.filter((pr) => (Array.isArray(pr.bans) && pr.bans.length) || (Array.isArray(pr.recent_teammates) && pr.recent_teammates.length));
+      if (withMeta.length) {
+        const rCard = document.createElement('section');
+        rCard.className = 'surface-card';
+        const rHdr = document.createElement('div');
+        rHdr.className = 'card-header';
+        const rh = document.createElement('h2');
+        rh.className = 'card-title';
+        rh.textContent = 'Parceiros Frequentes & Bans por Plataforma';
+        rHdr.appendChild(rh);
+        rCard.appendChild(rHdr);
+        const grid = document.createElement('div');
+        grid.className = 'map-ranks-grid';
+        for (const pr of withMeta) {
+          const item = document.createElement('div');
+          item.className = 'gc-detail-card';
+          const title = document.createElement('div');
+          title.className = 'player-name';
+          title.textContent = String(pr.nick || '');
+          item.appendChild(title);
+          if (Array.isArray(pr.bans) && pr.bans.length) {
+            for (const b of pr.bans) {
+              const bd = document.createElement('span');
+              bd.className = 'banned-badge';
+              bd.textContent = `BAN ${String(b.platform || '').toUpperCase()}`;
+              item.appendChild(bd);
+            }
+          }
+          if (Array.isArray(pr.recent_teammates) && pr.recent_teammates.length) {
+            const tmRow = document.createElement('div');
+            tmRow.className = 'map-rank-row';
+            for (const tm of pr.recent_teammates.slice(0, 4)) {
+              const chip = document.createElement('span');
+              chip.className = 'map-rank-chip';
+              chip.textContent = `${tm.nick || tm.steam64_id.slice(-6)} (${tm.recent_matches_count}j)`;
+              tmRow.appendChild(chip);
+            }
+            item.appendChild(tmRow);
+          }
+          grid.appendChild(item);
+        }
+        rCard.appendChild(grid);
+        container.appendChild(rCard);
+      }
+    }
+
+    function renderDataTab(container, rows, tabCfg) {
+      const twoCol = document.createElement('section');
+      twoCol.className = 'two-col';
+      twoCol.appendChild(createBarCard(rows, tabCfg.bar1));
+      twoCol.appendChild(createBarCard(rows, tabCfg.bar2));
+      container.appendChild(twoCol);
+
+      const card = document.createElement('section');
+      card.className = 'gc-board-card';
+      const hdr = document.createElement('div');
+      hdr.className = 'gc-board-header';
+      const h2 = document.createElement('h2');
+      h2.className = 'card-title';
+      h2.textContent = tabCfg.title;
+      hdr.appendChild(h2);
+      const pill = document.createElement('span');
+      pill.className = 'pill tabular';
+      pill.textContent = `${rows.length} jogadores`;
+      hdr.appendChild(pill);
+      card.appendChild(hdr);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      const tbl = document.createElement('table');
+      tbl.className = 'squad-table';
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const col of tabCfg.columns) {
+        const th = document.createElement('th');
+        if (col.type !== 'nick') th.className = 'num';
+        const arrow = state.sortKey === col.key ? (state.sortDir === 'desc' ? ' ↓' : ' ↑') : '';
+        th.textContent = `${col.label}${arrow}`;
+        th.style.cursor = 'pointer';
+        th.addEventListener('click', () => {
+          if (state.sortKey === col.key) state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+          else {
+            state.sortKey = col.key;
+            state.sortDir = col.type === 'nick' ? 'asc' : 'desc';
+          }
+          renderAll();
+        });
+        hr.appendChild(th);
+      }
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+
       const sorted = [...rows].sort((a, b) => {
         if (state.sortKey === 'nick') {
           const cmp = String(a.nick || '').localeCompare(String(b.nick || ''), 'pt-BR');
@@ -273,42 +574,60 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
         const diff = Number(a[state.sortKey] || 0) - Number(b[state.sortKey] || 0);
         return state.sortDir === 'asc' ? diff : -diff;
       });
-      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+
+      const tb = document.createElement('tbody');
       for (const p of sorted) {
         const tr = document.createElement('tr');
-        const cells = [
-          { text: String(p.nick || ''), cls: 'player-name' },
-          { text: fmtInt(p.analyzed_matches), cls: 'num tabular' },
-          { text: fmtDec(p.avg_leetify_rating, 2), cls: 'num tabular' },
-          { text: fmtDec(p.avg_ct_rating, 2), cls: 'num tabular' },
-          { text: fmtDec(p.avg_t_rating, 2), cls: 'num tabular' },
-          { text: `${fmtInt(p.avg_reaction_time)} ms`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_preaim, 1)}°`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_counter_strafe, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_spray_accuracy, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_accuracy_spotted, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_accuracy_head, 1)}%`, cls: 'num tabular' },
-          { text: `${fmtDec(p.avg_survival_pct, 1)}%`, cls: 'num tabular' },
-          { text: fmtDec(p.avg_flash_leading_to_kill, 2), cls: 'num tabular' },
-          { text: fmtDec(p.avg_flash_hit_friend, 1), cls: 'num tabular' },
-          { text: fmtDec(p.avg_he_friends_damage, 1), cls: 'num tabular' },
-          { text: `$${fmtInt(p.avg_utility_waste)}`, cls: 'num tabular' },
-        ];
-        for (const c of cells) {
+        for (const col of tabCfg.columns) {
           const td = document.createElement('td');
-          td.className = c.cls;
-          td.textContent = c.text;
+          if (col.type === 'nick') {
+            td.className = 'player-name';
+            td.textContent = String(p.nick || '');
+          } else {
+            td.className = 'num tabular';
+            if (col.type === 'int') td.textContent = fmtInt(p[col.key]);
+            else if (col.type === 'dec1') td.textContent = fmtDec(p[col.key], 1);
+            else if (col.type === 'dec2') td.textContent = fmtDec(p[col.key], 2);
+            else if (col.type === 'pct1') td.textContent = `${fmtDec(p[col.key], 1)}%`;
+            else if (col.type === 'ms') td.textContent = `${fmtInt(p[col.key])} ms`;
+            else if (col.type === 'deg') td.textContent = `${fmtDec(p[col.key], 1)}°`;
+            else if (col.type === 'sec2') td.textContent = `${fmtDec(p[col.key], 2)}s`;
+            else if (col.type === 'money') td.textContent = `$${fmtInt(p[col.key])}`;
+            else if (col.type === 'cs_ratio') td.textContent = `${fmtInt(p.total_cs_shots_good)}/${fmtInt(p.total_cs_shots_bad)}`;
+            else if (col.type === 'shots_ratio') td.textContent = `${fmtInt(p.total_shots_fired)}/${fmtInt(p.total_shots_hit_foe)}/${fmtInt(p.total_shots_hit_foe_head)}`;
+            else if (col.type === 'tk_ratio') td.textContent = `${fmtInt(p.total_trade_kills_succeed)}/${fmtInt(p.total_trade_kill_opps)}`;
+            else if (col.type === 'multi') td.textContent = `${fmtInt(p.total_leetify_2k)}/${fmtInt(p.total_leetify_3k)}/${fmtInt(p.total_leetify_4k)}/${fmtInt(p.total_leetify_5k)}`;
+            else if (col.type === 'banned') {
+              const cnt = Number(p.banned_matches_count || 0);
+              if (cnt > 0) {
+                const badge = document.createElement('span');
+                badge.className = 'banned-badge';
+                badge.textContent = `🚫 ${cnt}`;
+                td.appendChild(badge);
+              } else {
+                td.textContent = '0';
+              }
+            }
+          }
           tr.appendChild(td);
         }
-        tbody.appendChild(tr);
+        tb.appendChild(tr);
       }
-      setText('leet-count-pill', `${sorted.length} jogadores`);
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      card.appendChild(wrap);
+      container.appendChild(card);
     }
 
     function renderAll() {
       const t0 = performance.now();
       document.querySelectorAll('.seg-btn').forEach((b) => {
         b.classList.toggle('is-active', b.getAttribute('data-platform') === state.platform);
+      });
+      document.querySelectorAll('#leet-tabs-bar .gc-tab-btn').forEach((b) => {
+        const active = b.getAttribute('data-tab') === state.tab;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
       });
       setText('leet-pill-platform', PLATFORM_LABELS[state.platform] || state.platform);
       setText('leet-pill-period', state.month === 'ALL' ? 'Todo o Histórico Consolidado' : `Mês: ${state.month}`);
@@ -319,7 +638,6 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
         const pool = valid.length ? valid : rows;
         return [...pool].sort((a, b) => (asc ? Number(a[k]) - Number(b[k]) : Number(b[k]) - Number(a[k])))[0];
       };
-
       const tR = topBy('avg_leetify_rating');
       const tRe = topBy('avg_reaction_time', true);
       const tCs = topBy('avg_counter_strafe');
@@ -333,66 +651,17 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       setText('leet-hl-pre-nick', tPr ? tPr.nick : '-');
       setText('leet-hl-pre-sub', tPr ? `${fmtDec(tPr.avg_preaim, 1)}°` : '-');
 
-      const rBox = document.getElementById('leet-bars-rating');
-      if (rBox) {
-        const sorted = [...rows].sort((a, b) => Number(b.avg_leetify_rating || 0) - Number(a.avg_leetify_rating || 0));
-        const maxR = Math.max(5, ...sorted.map((p) => Math.max(0, Number(p.avg_leetify_rating || 0))));
-        while (rBox.firstChild) rBox.removeChild(rBox.firstChild);
-        for (const p of sorted) {
-          const row = document.createElement('div');
-          row.className = 'hbar-row';
-          const name = document.createElement('span');
-          name.className = 'hbar-name';
-          name.textContent = String(p.nick || '');
-          const track = document.createElement('div');
-          track.className = 'progress-track';
-          const fill = document.createElement('div');
-          fill.className = 'progress-fill';
-          fill.style.width = `${Math.max(4, Math.min(100, (Math.max(0, Number(p.avg_leetify_rating || 0)) / maxR) * 100)).toFixed(1)}%`;
-          fill.style.background = Number(p.avg_leetify_rating) >= 0 ? '#f97316' : '#ef4444';
-          track.appendChild(fill);
-          const val = document.createElement('span');
-          val.className = 'hbar-val tabular';
-          val.textContent = fmtDec(p.avg_leetify_rating, 2);
-          row.appendChild(name);
-          row.appendChild(track);
-          row.appendChild(val);
-          rBox.appendChild(row);
-        }
+      const container = document.getElementById('leet-dynamic-content');
+      if (container) {
+        while (container.firstChild) container.removeChild(container.firstChild);
+        if (state.tab === 'perfil') renderPerfilTab(container);
+        else renderDataTab(container, rows, TAB_DEFS[state.tab] || TAB_DEFS.mira);
       }
-
-      const csBox = document.getElementById('leet-bars-cs');
-      if (csBox) {
-        const sorted = [...rows].sort((a, b) => Number(b.avg_counter_strafe || 0) - Number(a.avg_counter_strafe || 0));
-        while (csBox.firstChild) csBox.removeChild(csBox.firstChild);
-        for (const p of sorted) {
-          const row = document.createElement('div');
-          row.className = 'hbar-row';
-          const name = document.createElement('span');
-          name.className = 'hbar-name';
-          name.textContent = String(p.nick || '');
-          const track = document.createElement('div');
-          track.className = 'progress-track';
-          const fill = document.createElement('div');
-          fill.className = 'progress-fill';
-          fill.style.width = `${Math.min(100, Number(p.avg_counter_strafe || 0))}%`;
-          fill.style.background = '#10b981';
-          track.appendChild(fill);
-          const val = document.createElement('span');
-          val.className = 'hbar-val tabular';
-          val.textContent = `${fmtDec(p.avg_counter_strafe, 1)}%`;
-          row.appendChild(name);
-          row.appendChild(track);
-          row.appendChild(val);
-          csBox.appendChild(row);
-        }
-      }
-
-      renderTable(rows);
 
       const url = new URL(window.location.href);
       url.searchParams.set('platform', state.platform);
       url.searchParams.set('month', state.month);
+      url.searchParams.set('tab', state.tab);
       window.history.replaceState({}, '', url.toString());
       setText('leet-perf-badge', `Filtro local em ${Math.max(0.1, performance.now() - t0).toFixed(1)} ms`);
     }
@@ -400,14 +669,15 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
     const params = new URLSearchParams(window.location.search);
     const reqPlat = params.get('platform');
     const reqMonth = params.get('month');
+    const reqTab = params.get('tab');
     if (reqPlat && ['TODOS', 'GC', 'STEAM'].includes(reqPlat)) state.platform = reqPlat;
     populateMonths();
-    if (reqMonth && DATA.slices && DATA.slices[`${state.platform}::${reqMonth}`]) {
-      state.month = reqMonth;
-      const sel = document.getElementById('leet-month-select');
-      if (sel) sel.value = reqMonth;
+    if (reqMonth) state.month = reqMonth;
+    if (reqTab && (reqTab === 'perfil' || TAB_DEFS[reqTab])) {
+      state.tab = reqTab;
+      if (TAB_DEFS[reqTab]) state.sortKey = TAB_DEFS[reqTab].defaultSort;
     }
-    if (state.platform !== 'TODOS' || state.month !== 'ALL') renderAll();
+    renderAll();
 
     document.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -427,17 +697,14 @@ const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d);
       }
     });
 
-    document.querySelectorAll('.squad-table th[data-sort]').forEach((th) => {
-      th.addEventListener('click', () => {
-        const key = th.getAttribute('data-sort');
-        if (!key) return;
-        if (state.sortKey === key) {
-          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
-        } else {
-          state.sortKey = key;
-          state.sortDir = key === 'nick' || key === 'avg_reaction_time' || key === 'avg_preaim' ? 'asc' : 'desc';
-        }
-        renderTable((DATA.slices && DATA.slices[`${state.platform}::${state.month}`]) || []);
+    document.querySelectorAll('#leet-tabs-bar .gc-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-tab');
+        if (!next || next === state.tab) return;
+        state.tab = next;
+        if (TAB_DEFS[next]) state.sortKey = TAB_DEFS[next].defaultSort;
+        state.sortDir = 'desc';
+        renderAll();
       });
     });
   </script>

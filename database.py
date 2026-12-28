@@ -404,10 +404,43 @@ def init_db(db_path: str = DB_PATH):
         "leetify_3k": "INTEGER DEFAULT 0",
         "leetify_4k": "INTEGER DEFAULT 0",
         "leetify_5k": "INTEGER DEFAULT 0",
+        # Campos expandidos v2/v3 do Leetify (bans, friendly fire, contagens brutas)
+        "has_banned_player": "INTEGER DEFAULT 0",
+        "leetify_assists": "INTEGER DEFAULT 0",
+        "leetify_damage": "INTEGER DEFAULT 0",
+        "leetify_rounds_count": "INTEGER DEFAULT 0",
+        "leetify_rounds_won": "INTEGER DEFAULT 0",
+        "leetify_rounds_lost": "INTEGER DEFAULT 0",
+        "leetify_rounds_survived": "INTEGER DEFAULT 0",
+        "shots_fired_leetify": "INTEGER DEFAULT 0",
+        "shots_fired_enemy_spotted": "INTEGER DEFAULT 0",
+        "shots_hit_foe": "INTEGER DEFAULT 0",
+        "shots_hit_foe_head": "INTEGER DEFAULT 0",
+        "shots_hit_friend": "INTEGER DEFAULT 0",
+        "shots_hit_friend_head": "INTEGER DEFAULT 0",
+        "cs_shots_good": "INTEGER DEFAULT 0",
+        "cs_shots_bad": "INTEGER DEFAULT 0",
+        "trade_kill_opps": "INTEGER DEFAULT 0",
+        "trade_kill_attempts_cnt": "INTEGER DEFAULT 0",
+        "trade_kills_succeed": "INTEGER DEFAULT 0",
+        "traded_death_opps": "INTEGER DEFAULT 0",
+        "traded_death_attempts_cnt": "INTEGER DEFAULT 0",
+        "traded_deaths_succeed": "INTEGER DEFAULT 0",
     }
     for col, c_type in match_migrations.items():
         if col not in existing_match_cols:
             cursor.execute(f"ALTER TABLE matches ADD COLUMN {col} {c_type}")
+
+    lp_col_migrations = {
+        "bans_json": "TEXT DEFAULT '[]'",
+        "recent_teammates_json": "TEXT DEFAULT '[]'",
+        "recent_matches_json": "TEXT DEFAULT '[]'",
+    }
+    cursor.execute("PRAGMA table_info(leetify_profiles)")
+    existing_lp_cols = {row[1] for row in cursor.fetchall()}
+    for col, c_type in lp_col_migrations.items():
+        if col not in existing_lp_cols:
+            cursor.execute(f"ALTER TABLE leetify_profiles ADD COLUMN {col} {c_type}")
 
     cursor.execute("PRAGMA table_info(monthly_stats)")
     existing_m_cols = {row[1] for row in cursor.fetchall()}
@@ -568,10 +601,18 @@ def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
             he_friends_damage_avg, he_thrown_leetify, molotov_thrown_leetify, smoke_thrown_leetify,
             rounds_survived_pct, trade_kill_opp_per_round, trade_kill_attempts_pct, traded_death_attempts_pct,
             mvps, leetify_2k, leetify_3k, leetify_4k, leetify_5k,
+            has_banned_player, leetify_assists, leetify_damage,
+            leetify_rounds_count, leetify_rounds_won, leetify_rounds_lost, leetify_rounds_survived,
+            shots_fired_leetify, shots_fired_enemy_spotted,
+            shots_hit_foe, shots_hit_foe_head, shots_hit_friend, shots_hit_friend_head,
+            cs_shots_good, cs_shots_bad,
+            trade_kill_opps, trade_kill_attempts_cnt, trade_kills_succeed,
+            traded_death_opps, traded_death_attempts_cnt, traded_deaths_succeed,
             played_at, updated_at
         )
         VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             ?, CURRENT_TIMESTAMP
         )
@@ -624,6 +665,27 @@ def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
             leetify_3k = CASE WHEN excluded.leetify_3k > 0 THEN excluded.leetify_3k ELSE matches.leetify_3k END,
             leetify_4k = CASE WHEN excluded.leetify_4k > 0 THEN excluded.leetify_4k ELSE matches.leetify_4k END,
             leetify_5k = CASE WHEN excluded.leetify_5k > 0 THEN excluded.leetify_5k ELSE matches.leetify_5k END,
+            has_banned_player = CASE WHEN excluded.has_banned_player > 0 THEN excluded.has_banned_player ELSE matches.has_banned_player END,
+            leetify_assists = CASE WHEN excluded.leetify_assists > 0 THEN excluded.leetify_assists ELSE matches.leetify_assists END,
+            leetify_damage = CASE WHEN excluded.leetify_damage > 0 THEN excluded.leetify_damage ELSE matches.leetify_damage END,
+            leetify_rounds_count = CASE WHEN excluded.leetify_rounds_count > 0 THEN excluded.leetify_rounds_count ELSE matches.leetify_rounds_count END,
+            leetify_rounds_won = CASE WHEN excluded.leetify_rounds_won > 0 THEN excluded.leetify_rounds_won ELSE matches.leetify_rounds_won END,
+            leetify_rounds_lost = CASE WHEN excluded.leetify_rounds_lost > 0 THEN excluded.leetify_rounds_lost ELSE matches.leetify_rounds_lost END,
+            leetify_rounds_survived = CASE WHEN excluded.leetify_rounds_survived > 0 THEN excluded.leetify_rounds_survived ELSE matches.leetify_rounds_survived END,
+            shots_fired_leetify = CASE WHEN excluded.shots_fired_leetify > 0 THEN excluded.shots_fired_leetify ELSE matches.shots_fired_leetify END,
+            shots_fired_enemy_spotted = CASE WHEN excluded.shots_fired_enemy_spotted > 0 THEN excluded.shots_fired_enemy_spotted ELSE matches.shots_fired_enemy_spotted END,
+            shots_hit_foe = CASE WHEN excluded.shots_hit_foe > 0 THEN excluded.shots_hit_foe ELSE matches.shots_hit_foe END,
+            shots_hit_foe_head = CASE WHEN excluded.shots_hit_foe_head > 0 THEN excluded.shots_hit_foe_head ELSE matches.shots_hit_foe_head END,
+            shots_hit_friend = CASE WHEN excluded.shots_hit_friend > 0 THEN excluded.shots_hit_friend ELSE matches.shots_hit_friend END,
+            shots_hit_friend_head = CASE WHEN excluded.shots_hit_friend_head > 0 THEN excluded.shots_hit_friend_head ELSE matches.shots_hit_friend_head END,
+            cs_shots_good = CASE WHEN excluded.cs_shots_good > 0 THEN excluded.cs_shots_good ELSE matches.cs_shots_good END,
+            cs_shots_bad = CASE WHEN excluded.cs_shots_bad > 0 THEN excluded.cs_shots_bad ELSE matches.cs_shots_bad END,
+            trade_kill_opps = CASE WHEN excluded.trade_kill_opps > 0 THEN excluded.trade_kill_opps ELSE matches.trade_kill_opps END,
+            trade_kill_attempts_cnt = CASE WHEN excluded.trade_kill_attempts_cnt > 0 THEN excluded.trade_kill_attempts_cnt ELSE matches.trade_kill_attempts_cnt END,
+            trade_kills_succeed = CASE WHEN excluded.trade_kills_succeed > 0 THEN excluded.trade_kills_succeed ELSE matches.trade_kills_succeed END,
+            traded_death_opps = CASE WHEN excluded.traded_death_opps > 0 THEN excluded.traded_death_opps ELSE matches.traded_death_opps END,
+            traded_death_attempts_cnt = CASE WHEN excluded.traded_death_attempts_cnt > 0 THEN excluded.traded_death_attempts_cnt ELSE matches.traded_death_attempts_cnt END,
+            traded_deaths_succeed = CASE WHEN excluded.traded_deaths_succeed > 0 THEN excluded.traded_deaths_succeed ELSE matches.traded_deaths_succeed END,
             played_at = CASE WHEN excluded.played_at != '' THEN excluded.played_at ELSE matches.played_at END,
             updated_at = CURRENT_TIMESTAMP
         """, (
@@ -677,6 +739,27 @@ def save_matches(matches_list: List[Dict[str, Any]], db_path: str = DB_PATH):
             m.get("leetify_3k", 0),
             m.get("leetify_4k", 0),
             m.get("leetify_5k", 0),
+            m.get("has_banned_player", 0),
+            m.get("leetify_assists", 0),
+            m.get("leetify_damage", 0),
+            m.get("leetify_rounds_count", 0),
+            m.get("leetify_rounds_won", 0),
+            m.get("leetify_rounds_lost", 0),
+            m.get("leetify_rounds_survived", 0),
+            m.get("shots_fired_leetify", 0),
+            m.get("shots_fired_enemy_spotted", 0),
+            m.get("shots_hit_foe", 0),
+            m.get("shots_hit_foe_head", 0),
+            m.get("shots_hit_friend", 0),
+            m.get("shots_hit_friend_head", 0),
+            m.get("cs_shots_good", 0),
+            m.get("cs_shots_bad", 0),
+            m.get("trade_kill_opps", 0),
+            m.get("trade_kill_attempts_cnt", 0),
+            m.get("trade_kills_succeed", 0),
+            m.get("traded_death_opps", 0),
+            m.get("traded_death_attempts_cnt", 0),
+            m.get("traded_deaths_succeed", 0),
             played_at
         ))
     conn.commit()
@@ -714,7 +797,8 @@ def enrich_gc_match_telemetry(match_id: str, player_id: int, telemetry: Dict[str
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT reaction_time, leetify_rating, counter_strafe_pct, played_at, accuracy_enemy_spotted
+            SELECT reaction_time, leetify_rating, counter_strafe_pct, played_at, accuracy_enemy_spotted,
+                   shots_fired_leetify, has_banned_player
             FROM matches
             WHERE match_id = ? AND player_id = ?
             """,
@@ -731,11 +815,21 @@ def enrich_gc_match_telemetry(match_id: str, player_id: int, telemetry: Dict[str
         )
         has_new_telemetry = float(existing[4] or 0.0) > 0.0
         incoming_has_new = float(telemetry.get("accuracy_enemy_spotted", 0.0) or 0.0) > 0.0
+        has_extended = int(existing[5] or 0) > 0
+        incoming_has_extended = int(telemetry.get("shots_fired_leetify", 0) or 0) > 0
+        existing_banned = int(existing[6] or 0)
+        incoming_banned = int(telemetry.get("has_banned_player", 0) or 0)
         existing_played_at = (existing[3] or "").strip()
         needs_played_at = bool(played_at and not existing_played_at)
 
         updated = False
-        if not has_telemetry or needs_played_at or (incoming_has_new and not has_new_telemetry):
+        if (
+            not has_telemetry
+            or needs_played_at
+            or (incoming_has_new and not has_new_telemetry)
+            or (incoming_has_extended and not has_extended)
+            or (incoming_banned > 0 and existing_banned == 0)
+        ):
             cursor.execute("""
             UPDATE matches SET
                 kills = CASE WHEN ? > 0 THEN ? ELSE kills END,
@@ -775,6 +869,27 @@ def enrich_gc_match_telemetry(match_id: str, player_id: int, telemetry: Dict[str
                 leetify_3k = CASE WHEN ? > 0 THEN ? ELSE leetify_3k END,
                 leetify_4k = CASE WHEN ? > 0 THEN ? ELSE leetify_4k END,
                 leetify_5k = CASE WHEN ? > 0 THEN ? ELSE leetify_5k END,
+                has_banned_player = CASE WHEN ? > 0 THEN ? ELSE has_banned_player END,
+                leetify_assists = CASE WHEN ? > 0 THEN ? ELSE leetify_assists END,
+                leetify_damage = CASE WHEN ? > 0 THEN ? ELSE leetify_damage END,
+                leetify_rounds_count = CASE WHEN ? > 0 THEN ? ELSE leetify_rounds_count END,
+                leetify_rounds_won = CASE WHEN ? > 0 THEN ? ELSE leetify_rounds_won END,
+                leetify_rounds_lost = CASE WHEN ? > 0 THEN ? ELSE leetify_rounds_lost END,
+                leetify_rounds_survived = CASE WHEN ? > 0 THEN ? ELSE leetify_rounds_survived END,
+                shots_fired_leetify = CASE WHEN ? > 0 THEN ? ELSE shots_fired_leetify END,
+                shots_fired_enemy_spotted = CASE WHEN ? > 0 THEN ? ELSE shots_fired_enemy_spotted END,
+                shots_hit_foe = CASE WHEN ? > 0 THEN ? ELSE shots_hit_foe END,
+                shots_hit_foe_head = CASE WHEN ? > 0 THEN ? ELSE shots_hit_foe_head END,
+                shots_hit_friend = CASE WHEN ? > 0 THEN ? ELSE shots_hit_friend END,
+                shots_hit_friend_head = CASE WHEN ? > 0 THEN ? ELSE shots_hit_friend_head END,
+                cs_shots_good = CASE WHEN ? > 0 THEN ? ELSE cs_shots_good END,
+                cs_shots_bad = CASE WHEN ? > 0 THEN ? ELSE cs_shots_bad END,
+                trade_kill_opps = CASE WHEN ? > 0 THEN ? ELSE trade_kill_opps END,
+                trade_kill_attempts_cnt = CASE WHEN ? > 0 THEN ? ELSE trade_kill_attempts_cnt END,
+                trade_kills_succeed = CASE WHEN ? > 0 THEN ? ELSE trade_kills_succeed END,
+                traded_death_opps = CASE WHEN ? > 0 THEN ? ELSE traded_death_opps END,
+                traded_death_attempts_cnt = CASE WHEN ? > 0 THEN ? ELSE traded_death_attempts_cnt END,
+                traded_deaths_succeed = CASE WHEN ? > 0 THEN ? ELSE traded_deaths_succeed END,
                 played_at = CASE WHEN (played_at IS NULL OR played_at = '') AND ? != '' THEN ? ELSE played_at END
             WHERE match_id = ? AND player_id = ?
             """, (
@@ -815,6 +930,27 @@ def enrich_gc_match_telemetry(match_id: str, player_id: int, telemetry: Dict[str
                 telemetry.get("leetify_3k", 0), telemetry.get("leetify_3k", 0),
                 telemetry.get("leetify_4k", 0), telemetry.get("leetify_4k", 0),
                 telemetry.get("leetify_5k", 0), telemetry.get("leetify_5k", 0),
+                telemetry.get("has_banned_player", 0), telemetry.get("has_banned_player", 0),
+                telemetry.get("leetify_assists", 0), telemetry.get("leetify_assists", 0),
+                telemetry.get("leetify_damage", 0), telemetry.get("leetify_damage", 0),
+                telemetry.get("leetify_rounds_count", 0), telemetry.get("leetify_rounds_count", 0),
+                telemetry.get("leetify_rounds_won", 0), telemetry.get("leetify_rounds_won", 0),
+                telemetry.get("leetify_rounds_lost", 0), telemetry.get("leetify_rounds_lost", 0),
+                telemetry.get("leetify_rounds_survived", 0), telemetry.get("leetify_rounds_survived", 0),
+                telemetry.get("shots_fired_leetify", 0), telemetry.get("shots_fired_leetify", 0),
+                telemetry.get("shots_fired_enemy_spotted", 0), telemetry.get("shots_fired_enemy_spotted", 0),
+                telemetry.get("shots_hit_foe", 0), telemetry.get("shots_hit_foe", 0),
+                telemetry.get("shots_hit_foe_head", 0), telemetry.get("shots_hit_foe_head", 0),
+                telemetry.get("shots_hit_friend", 0), telemetry.get("shots_hit_friend", 0),
+                telemetry.get("shots_hit_friend_head", 0), telemetry.get("shots_hit_friend_head", 0),
+                telemetry.get("cs_shots_good", 0), telemetry.get("cs_shots_good", 0),
+                telemetry.get("cs_shots_bad", 0), telemetry.get("cs_shots_bad", 0),
+                telemetry.get("trade_kill_opps", 0), telemetry.get("trade_kill_opps", 0),
+                telemetry.get("trade_kill_attempts_cnt", 0), telemetry.get("trade_kill_attempts_cnt", 0),
+                telemetry.get("trade_kills_succeed", 0), telemetry.get("trade_kills_succeed", 0),
+                telemetry.get("traded_death_opps", 0), telemetry.get("traded_death_opps", 0),
+                telemetry.get("traded_death_attempts_cnt", 0), telemetry.get("traded_death_attempts_cnt", 0),
+                telemetry.get("traded_deaths_succeed", 0), telemetry.get("traded_deaths_succeed", 0),
                 played_at, played_at,
                 str(match_id), player_id
             ))
@@ -1267,6 +1403,24 @@ def get_telemetry_stats(month: Optional[str] = None, platform: str = "TODOS", db
         COALESCE(SUM(m.leetify_4k), 0) as total_leetify_4k,
         COALESCE(SUM(m.leetify_5k), 0) as total_leetify_5k,
         COALESCE(SUM(m.mvps), 0) as total_mvps,
+        COALESCE(SUM(m.has_banned_player), 0) as banned_matches_count,
+        COALESCE(SUM(m.leetify_assists), 0) as total_leetify_assists,
+        COALESCE(SUM(m.shots_fired_leetify), 0) as total_shots_fired,
+        COALESCE(SUM(m.shots_hit_foe), 0) as total_shots_hit_foe,
+        COALESCE(SUM(m.shots_hit_foe_head), 0) as total_shots_hit_foe_head,
+        COALESCE(SUM(m.shots_hit_friend), 0) as total_shots_hit_friend,
+        COALESCE(SUM(m.shots_hit_friend_head), 0) as total_shots_hit_friend_head,
+        ROUND(AVG(NULLIF(m.shots_hit_friend, 0)), 1) as avg_shots_hit_friend,
+        COALESCE(SUM(m.cs_shots_good), 0) as total_cs_shots_good,
+        COALESCE(SUM(m.cs_shots_bad), 0) as total_cs_shots_bad,
+        COALESCE(SUM(m.he_thrown_leetify), 0) as total_he_thrown,
+        COALESCE(SUM(m.molotov_thrown_leetify), 0) as total_molotov_thrown,
+        COALESCE(SUM(m.smoke_thrown_leetify), 0) as total_smoke_thrown,
+        COALESCE(SUM(m.flash_thrown_leetify), 0) as total_flash_thrown,
+        COALESCE(SUM(m.trade_kill_opps), 0) as total_trade_kill_opps,
+        COALESCE(SUM(m.trade_kills_succeed), 0) as total_trade_kills_succeed,
+        COALESCE(SUM(m.traded_death_opps), 0) as total_traded_death_opps,
+        COALESCE(SUM(m.traded_deaths_succeed), 0) as total_traded_deaths_succeed,
         COALESCE(lp.rating_aim, 0.0) as avg_aim,
         COALESCE(lp.rating_aim, 0.0) as rating_aim,
         COALESCE(lp.rating_positioning, 0.0) as rating_positioning,
@@ -1276,8 +1430,12 @@ def get_telemetry_stats(month: Optional[str] = None, platform: str = "TODOS", db
         COALESCE(lp.rank_premier, 0) as rank_premier,
         COALESCE(lp.rank_faceit, 0) as rank_faceit,
         COALESCE(lp.rank_faceit_elo, 0) as rank_faceit_elo,
+        COALESCE(lp.rank_wingman, 0) as rank_wingman,
+        COALESCE(lp.rank_leetify, 0.0) as rank_leetify,
         COALESCE(lp.stat_ct_opening_duel, 0.0) as stat_ct_opening_duel,
-        COALESCE(lp.stat_t_opening_duel, 0.0) as stat_t_opening_duel
+        COALESCE(lp.stat_t_opening_duel, 0.0) as stat_t_opening_duel,
+        COALESCE(lp.stat_ct_opening_aggression, 0.0) as stat_ct_opening_aggression,
+        COALESCE(lp.stat_t_opening_aggression, 0.0) as stat_t_opening_aggression
     FROM players p
     JOIN matches m ON p.player_id = m.player_id
     LEFT JOIN leetify_profiles lp ON p.player_id = lp.player_id
@@ -1296,6 +1454,12 @@ def save_leetify_profile(player_id: int, steam_id: str, profile: Dict[str, Any],
         return
     comp_ranks = profile.get("competitive_ranks") or []
     comp_json = json.dumps(comp_ranks, ensure_ascii=False) if not isinstance(comp_ranks, str) else comp_ranks
+    bans_val = profile.get("bans") or []
+    bans_json = json.dumps(bans_val, ensure_ascii=False) if not isinstance(bans_val, str) else bans_val
+    teammates_val = profile.get("recent_teammates") or []
+    teammates_json = json.dumps(teammates_val, ensure_ascii=False) if not isinstance(teammates_val, str) else teammates_val
+    recent_matches_val = profile.get("recent_matches") or []
+    recent_matches_json = json.dumps(recent_matches_val, ensure_ascii=False) if not isinstance(recent_matches_val, str) else recent_matches_val
     conn = get_connection(db_path)
     try:
         conn.execute("""
@@ -1313,7 +1477,9 @@ def save_leetify_profile(player_id: int, steam_id: str, profile: Dict[str, Any],
             stat_he_foes_damage_avg, stat_he_friends_damage_avg,
             stat_preaim, stat_reaction_time_ms, stat_spray_accuracy,
             stat_trade_kills_pct, stat_traded_deaths_pct, stat_trade_opp_per_round,
-            stat_utility_on_death_avg, updated_at
+            stat_utility_on_death_avg,
+            bans_json, recent_teammates_json, recent_matches_json,
+            updated_at
         ) VALUES (
             ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?,
@@ -1328,7 +1494,9 @@ def save_leetify_profile(player_id: int, steam_id: str, profile: Dict[str, Any],
             ?, ?,
             ?, ?, ?,
             ?, ?, ?,
-            ?, CURRENT_TIMESTAMP
+            ?,
+            ?, ?, ?,
+            CURRENT_TIMESTAMP
         )
         ON CONFLICT(player_id) DO UPDATE SET
             steam_id = excluded.steam_id,
@@ -1371,6 +1539,9 @@ def save_leetify_profile(player_id: int, steam_id: str, profile: Dict[str, Any],
             stat_traded_deaths_pct = excluded.stat_traded_deaths_pct,
             stat_trade_opp_per_round = excluded.stat_trade_opp_per_round,
             stat_utility_on_death_avg = excluded.stat_utility_on_death_avg,
+            bans_json = excluded.bans_json,
+            recent_teammates_json = excluded.recent_teammates_json,
+            recent_matches_json = excluded.recent_matches_json,
             updated_at = CURRENT_TIMESTAMP
         """, (
             int(player_id),
@@ -1414,6 +1585,9 @@ def save_leetify_profile(player_id: int, steam_id: str, profile: Dict[str, Any],
             float(profile.get("stat_traded_deaths_pct", 0.0) or 0.0),
             float(profile.get("stat_trade_opp_per_round", 0.0) or 0.0),
             float(profile.get("stat_utility_on_death_avg", 0.0) or 0.0),
+            bans_json,
+            teammates_json,
+            recent_matches_json,
         ))
         conn.commit()
     finally:
