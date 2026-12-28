@@ -6,34 +6,18 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from analytics.gc_glossary import ARCHETYPE_TIERS, PLAYER_ARCHETYPES, format_player_archetype
 from dashboard.data_cache import get_gc_advanced_squad_stats
 from ui_components import render_leader_card, render_section_header
 from ui_theme import style_plotly_figure
 
-GC_ARCHETYPE_LABELS = {
-    "mvp": "👑 MVP da Partida",
-    "fearless": "⚔️ Destemido (Entry)",
-    "pistol_king": "🔫 Rei do Pistol",
-    "clutch_king": "🏆 Rei do Clutch",
-    "entry_king": "🚪 Especialista Entry",
-    "support": "💣 Suporte / Util",
-    "sniper": "🎯 Sniper",
-    "lurker": "🥷 Lurker / Solo",
-    "trader": "🔄 Rei dos Trades",
-    "wall": "🛡️ Muralha CT",
-    "carry": "🔥 Carry",
-    "fragger": "💥 Star Fragger",
-    "survivor": "💚 Sobrevivente",
-    "flash_master": "✨ Mestre da Flash",
-}
+GC_ARCHETYPE_LABELS = {k: v["label"] for k, v in PLAYER_ARCHETYPES.items()}
 
 
 def format_gc_archetype(key: Optional[str]) -> str:
     """Convert an official GC archetype key to a friendly PT-BR label."""
-    raw = str(key or "").strip().lower()
-    if not raw:
-        return "-"
-    return GC_ARCHETYPE_LABELS.get(raw, raw.replace("_", " ").title())
+    info = format_player_archetype(key)
+    return info["label"] if info["label"] else "-"
 
 
 def render_tab_gc_advanced(month_filter: Optional[str], period_label: str) -> None:
@@ -229,6 +213,14 @@ def render_tab_gc_advanced(month_filter: Optional[str], period_label: str) -> No
                 "- **KPR & Multi-Kills (~40,6%):** abates por round ponderados pelo contexto.\n"
                 "- **ADR (~12,7%) & Economia (~3,2%):** dano médio por round (cap 100/inimigo) + ajuste econômico (`ratingNormalization`)."
             )
+
+        with st.expander("📖 Guia de Badges & Arquétipos da GC"):
+            legacy_skip = {"clutch_king", "support", "sniper", "lurker", "trader", "wall", "carry", "fragger", "flash_master"}
+            for tier_key in ("mvp", "prestige", "solid", "fun"):
+                tier_info = ARCHETYPE_TIERS[tier_key]
+                items = [v for k, v in PLAYER_ARCHETYPES.items() if v["tier"] == tier_key and k not in legacy_skip]
+                st.markdown(f"**{tier_info['label']}** — *{tier_info['desc']}*")
+                st.markdown("\n".join([f"- **{it['label']}**: {it['desc']}" for it in items]))
 
     with sub_ent:
         st.markdown("#### 🚪 Duelos de Abertura de Round (Entries)")

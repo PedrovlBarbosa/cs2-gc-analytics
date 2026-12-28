@@ -8,6 +8,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from analytics.gc_glossary import (
+    ARCHETYPE_TIERS,
+    MATCH_ARCHETYPES,
+    MATCH_INSIGHTS,
+    METRIC_GLOSSARY,
+    PLAYER_ARCHETYPES,
+)
 from analytics.metrics import compute_recent_form
 from dashboard.data_cache import (
     CORE_PLAYERS,
@@ -20,14 +27,7 @@ from dashboard.tab_gc_advanced import format_gc_archetype
 from ui_theme import style_plotly_figure
 
 
-MATCH_ARCHETYPE_LABELS = {
-    "solid_win": "Vitória Sólida",
-    "close_game": "Jogo Equilibrado",
-    "carried": "Partida Carregada",
-    "comeback": "Virada Épica",
-    "stomp": "Atropelo",
-    "overtime": "Prorrogação",
-}
+MATCH_ARCHETYPE_LABELS = {k: v["label"] for k, v in MATCH_ARCHETYPES.items()}
 
 
 def format_gc_insight(insight: dict, nick_by_pid: dict) -> tuple[str, str]:
@@ -36,6 +36,8 @@ def format_gc_insight(insight: dict, nick_by_pid: dict) -> tuple[str, str]:
         return ("Insight", "")
     key = str(insight.get("key", "") or "")
     params = insight.get("params") or {}
+    meta = MATCH_INSIGHTS.get(key) or {}
+    title = meta.get("label") or (key.replace("_", " ").title() or "Insight")
 
     def _nick(pid_val: Any) -> str:
         s = str(pid_val or "")
@@ -43,20 +45,41 @@ def format_gc_insight(insight: dict, nick_by_pid: dict) -> tuple[str, str]:
 
     if key == "biggest_rivalry":
         p1, p2 = _nick(params.get("p1")), _nick(params.get("p2"))
-        return ("⚔️ Maior Rivalidade", f"{p1} ({params.get('k1', 0)}) vs ({params.get('k2', 0)}) {p2}")
+        return (title, f"{p1} ({params.get('k1', 0)}) vs ({params.get('k2', 0)}) {p2}")
     if key == "against_all_odds":
         chance = float(params.get("chance", 0) or 0) * 100
-        return ("🎲 Contra Tudo", f"Round {params.get('round', '?')}: Time {params.get('winner', '?')} venceu com {chance:.1f}% de chance")
+        return (title, f"Round {params.get('round', '?')}: Time {params.get('winner', '?')} venceu com {chance:.1f}% de chance")
     if key == "match_points_saved":
-        return ("🛡️ Match Points Salvos", f"Round {params.get('round', '?')}: Time {params.get('team', '?')} salvou {params.get('saved', 0)} match point(s)")
+        return (title, f"Round {params.get('round', '?')}: Time {params.get('team', '?')} salvou {params.get('saved', 0)} match point(s)")
     if key == "cheapest_round":
-        return ("💸 Eco Milagroso", f"Round {params.get('round', '?')}: Time {params.get('winner', '?')} venceu (${params.get('equipmentWinner', 0)} vs ${params.get('equipmentLoser', 0)})")
+        return (title, f"Round {params.get('round', '?')}: Time {params.get('winner', '?')} venceu (${params.get('equipmentWinner', 0)} vs ${params.get('equipmentLoser', 0)})")
     if key == "star_duel":
         p_a, p_b = _nick(params.get("pA")), _nick(params.get("pB"))
-        return ("⭐ Duelo das Estrelas", f"{p_a} ({params.get('kAB', 0)}) vs ({params.get('kBA', 0)}) {p_b}")
+        return (title, f"{p_a} ({params.get('kAB', 0)}) vs ({params.get('kBA', 0)}) {p_b}")
     if key == "match_clutch":
-        return ("🏆 Clutch da Partida", f"{_nick(params.get('player'))} venceu 1v{params.get('vs', '?')} no round {params.get('round', '?')}")
-    return (key.replace("_", " ").title() or "Insight", "")
+        return (title, f"{_nick(params.get('player'))} venceu 1v{params.get('vs', '?')} no round {params.get('round', '?')}")
+    if key == "last_second_defuse":
+        return (title, f"{_nick(params.get('player'))} defusou no Round {params.get('round', '?')} com {float(params.get('left', 0) or 0):.1f}s restantes")
+    if key == "play_of_the_match":
+        return (title, f"{_nick(params.get('player'))}: {params.get('play', '?')} no Round {params.get('round', '?')}")
+    if key == "turning_point":
+        before = float(params.get("before", 0) or 0) * 100
+        after = float(params.get("after", 0) or 0) * 100
+        return (title, f"{_nick(params.get('player'))} no Round {params.get('round', '?')}: {before:.0f}% → {after:.0f}%")
+    if key == "quick_multikill":
+        return (title, f"{_nick(params.get('player'))} fez {params.get('kills', '?')}K em {float(params.get('seconds', 0) or 0):.1f}s (Round {params.get('round', '?')})")
+    if key == "collateral":
+        return (title, f"{_nick(params.get('player'))} matou {params.get('kills', 2)} em 1 tiro de {params.get('weapon', '')} (Round {params.get('round', '?')})")
+    if key == "impossible_round":
+        return (title, f"Round {params.get('round', '?')}: Time {params.get('winner', '?')} virou {params.get('alive', '?')}v{params.get('aliveOpponent', '?')}")
+    if key == "opening_battle":
+        conv = float(params.get("conversion", 0) or 0) * 100
+        return (title, f"Time {params.get('team', '?')}: {params.get('openings', 0)}/{params.get('total', 0)} aberturas ({conv:.0f}% conv.)")
+    if key == "decisive_round":
+        return (title, f"{_nick(params.get('player'))} no Round {params.get('round', '?')} (swing {float(params.get('swing', 0) or 0):+.2f})")
+    if key == "quick_draw":
+        return (title, f"{_nick(params.get('player'))} fez first kill em {float(params.get('seconds', 0) or 0):.1f}s (Round {params.get('round', '?')})")
+    return (title, meta.get("desc", ""))
 from ui_components import (
     render_form_strip,
     render_match_history_cards,
@@ -551,3 +574,13 @@ def render_tab_matches(
             ai_df["SNIPING"] = ai_df["profile_sniping"].apply(lambda v: f"{float(v or 0):.2f}")
             ai_cols.append("SNIPING")
         st.dataframe(ai_df[ai_cols].reset_index(drop=True), use_container_width=True)
+
+    with st.expander("📖 O que significa cada Badge, Arquétipo & Sigla?"):
+        legacy_skip = {"clutch_king", "support", "sniper", "lurker", "trader", "wall", "carry", "fragger", "flash_master"}
+        for tier_key in ("mvp", "prestige", "solid", "fun"):
+            tier_info = ARCHETYPE_TIERS[tier_key]
+            items = [v for k, v in PLAYER_ARCHETYPES.items() if v["tier"] == tier_key and k not in legacy_skip]
+            st.markdown(f"**{tier_info['label']}** — *{tier_info['desc']}*")
+            st.markdown("\n".join([f"- **{it['label']}**: {it['desc']}" for it in items]))
+        st.markdown("**Siglas do Scoreboard**")
+        st.markdown("\n".join([f"- **{m['code']}**: {m['desc']}" for m in METRIC_GLOSSARY]))

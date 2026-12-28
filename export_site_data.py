@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from analytics.gc_glossary import get_glossary_payload
 from analytics.metrics import (
     calculate_hitbox_distribution,
     classify_map_tier,
@@ -702,6 +703,7 @@ def export_gc_advanced_data(output_path: str = "web/src/data/gc-advanced.json") 
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "months": months,
             "slices": slices,
+            "glossary": get_glossary_payload(),
         }
     )
     out_file = Path(output_path)
@@ -964,6 +966,7 @@ def _serialize_gc_squad_player(base: Dict[str, Any], sb: Optional[Dict[str, Any]
         "has_win_streak": _safe_int(sb.get("has_win_streak")),
         "archetype_key": str(sb.get("archetype_key") or ""),
         "archetype_tier": str(sb.get("archetype_tier") or ""),
+        "archetype_value": round(_safe_float(sb.get("archetype_value")), 2),
         "entry_duels": _safe_int(sb.get("entry_duels")),
         "entry_won": _safe_int(sb.get("entry_won")),
         "entry_lost": _safe_int(sb.get("entry_lost")),
@@ -1156,6 +1159,7 @@ def export_matches_data(output_path: str = "web/src/data/matches.json", limit: i
             "corePlayers": list(CORE_PLAYERS),
             "monthsByPlatform": months_by_platform,
             "matchesByPlatform": matches_by_platform,
+            "glossary": get_glossary_payload(),
         }
     )
     out_file = Path(output_path)

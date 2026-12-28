@@ -173,29 +173,72 @@ const fmtSwing = (n: number) => {
         </div>
       </div>
     </details>
+
+    <details class="gc-rating-guide">
+      <summary>📖 O que significa cada Badge, Arquétipo &amp; Sigla?</summary>
+      <div class="glossary-grid" id="gc-glossary-grid"></div>
+    </details>
   </main>
 
   <script id="gc-adv-data" type="application/json" set:html={JSON.stringify(gcData)}></script>
   <script>
     const DATA = JSON.parse(document.getElementById('gc-adv-data')?.textContent || '{}');
+    const GLOSSARY = DATA.glossary || { tiers: {}, playerArchetypes: {}, matchArchetypes: {}, metrics: [] };
+    const PLAYER_ARCH_MAP = GLOSSARY.playerArchetypes || {};
+    const TIER_MAP = GLOSSARY.tiers || {};
+    const METRIC_TIPS = Object.fromEntries((GLOSSARY.metrics || []).map((m) => [m.code, m.desc]));
 
-    const ARCH_LABELS = {
-      mvp: 'MVP',
-      fearless: 'Destemido',
-      pistol_king: 'Rei do Pistol',
-      clutch_king: 'Rei do Clutch',
-      entry_king: 'Entry',
-      support: 'Suporte',
-      sniper: 'Sniper',
-      lurker: 'Lurker',
-      trader: 'Trader',
-      wall: 'Muralha',
-      carry: 'Carry',
-      fragger: 'Fragger',
-      survivor: 'Sobrevivente',
-      flash_master: 'Flash',
-    };
-    const fmtArch = (k) => (k ? (ARCH_LABELS[k] || String(k).replaceAll('_', ' ')) : '-');
+    function getArchInfo(key) {
+      const raw = String(key || '').trim().toLowerCase();
+      if (!raw) return null;
+      const found = PLAYER_ARCH_MAP[raw];
+      if (found) {
+        const tierLabel = (TIER_MAP[found.tier] && TIER_MAP[found.tier].label) || found.tier;
+        return { label: found.label, tier: found.tier, desc: found.desc, tooltip: `${found.label} (${tierLabel}) — ${found.desc}` };
+      }
+      const lbl = raw.replaceAll('_', ' ');
+      return { label: lbl, tier: 'solid', desc: 'Badge especial da GC.', tooltip: `${lbl} — Badge especial da GC.` };
+    }
+
+    function renderGlossaryBox(targetId) {
+      const grid = document.getElementById(targetId);
+      if (!grid) return;
+      while (grid.firstChild) grid.removeChild(grid.firstChild);
+      const addBlock = (title, titleCls, items) => {
+        const block = document.createElement('div');
+        block.className = 'glossary-tier-block';
+        const h = document.createElement('div');
+        h.className = `glossary-tier-title ${titleCls}`;
+        h.textContent = title;
+        block.appendChild(h);
+        const list = document.createElement('div');
+        list.className = 'glossary-list';
+        for (const [k, v] of items) {
+          const it = document.createElement('div');
+          it.className = 'glossary-item';
+          const st = document.createElement('strong');
+          st.textContent = k;
+          it.appendChild(st);
+          it.appendChild(document.createTextNode(` — ${v}`));
+          list.appendChild(it);
+        }
+        block.appendChild(list);
+        grid.appendChild(block);
+      };
+      const byTier = { mvp: [], prestige: [], solid: [], fun: [] };
+      const legacySkip = new Set(['clutch_king', 'support', 'sniper', 'lurker', 'trader', 'wall', 'carry', 'fragger', 'flash_master']);
+      for (const [k, info] of Object.entries(PLAYER_ARCH_MAP)) {
+        if (legacySkip.has(k)) continue;
+        const t = info.tier in byTier ? info.tier : 'solid';
+        byTier[t].push([info.label, info.desc]);
+      }
+      addBlock('👑 Ouro (MVP)', 'is-mvp', byTier.mvp);
+      addBlock('💜 Prestígio (Jogadas Raras)', 'is-prestige', byTier.prestige);
+      addBlock('🟠 Tático / Sólido (Funções)', 'is-solid', byTier.solid);
+      addBlock('🟢 Curiosidades da Demo', 'is-fun', byTier.fun);
+      addBlock('📊 Siglas do Scoreboard', 'is-meta', (GLOSSARY.metrics || []).map((m) => [m.code, m.desc]));
+    }
+
     const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
     const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d);
     const fmtSwing = (v) => {
@@ -383,7 +426,16 @@ const fmtSwing = (n: number) => {
         return td;
       }
       if (col.type === 'arch') {
-        td.textContent = fmtArch(p.top_archetype_key);
+        const arch = getArchInfo(p.top_archetype_key);
+        if (arch) {
+          const tag = document.createElement('span');
+          tag.className = `gc-arch-tag is-${arch.tier}`;
+          tag.title = arch.tooltip;
+          tag.textContent = arch.label;
+          td.appendChild(tag);
+        } else {
+          td.textContent = '-';
+        }
         return td;
       }
       if (col.type === 'text') {
@@ -555,6 +607,7 @@ const fmtSwing = (n: number) => {
       state.tab = reqTab;
       state.sortKey = TAB_CONFIG[reqTab].defaultSort;
     }
+    renderGlossaryBox('gc-glossary-grid');
     renderAll();
 
     document.getElementById('gc-month-select')?.addEventListener('change', (ev) => {
