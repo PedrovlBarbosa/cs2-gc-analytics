@@ -1,0 +1,540 @@
+---
+import Layout from '../layouts/Layout.astro';
+import NavBar from '../components/NavBar.astro';
+import levelsData from '../data/gc-levels.json';
+
+interface RecentMatch {
+  match_id: string;
+  map: string;
+  win: number;
+  diff: number;
+  points: number;
+  played_at: string;
+  month: string;
+}
+
+interface LevelProgress {
+  min_points: number;
+  max_points: number | null;
+  next_level: number | null;
+  points_above_floor: number;
+  points_to_next: number;
+  progress_pct: number;
+  is_max_level: boolean;
+  range_aligned: boolean;
+}
+
+interface PlayerLevel {
+  rank: number;
+  nick: string;
+  player_id: number;
+  avatar_url: string;
+  level: number;
+  level_source: string;
+  tier: { tier: string; label: string; color: string };
+  current_points: number;
+  last_match_diff: number;
+  last_match_win: number;
+  last_played_at: string;
+  last_month: string;
+  has_win_streak: number;
+  recent_matches: RecentMatch[];
+  recent_5_delta: number;
+  month_delta: number;
+  month_matches: number;
+  peak_points: number;
+  min_points: number;
+  total_gc_matches: number;
+  gc_wins: number;
+  gc_win_rate: number;
+  is_active: boolean;
+  latest_month: string;
+  progress: LevelProgress;
+}
+
+const players = (levelsData.players ?? []) as PlayerLevel[];
+const summary = levelsData.summary ?? {
+  active_count: 0,
+  total_count: 0,
+  latest_month: '',
+  squad_avg_points: 0,
+  squad_avg_level: 0,
+  highest_player: null,
+  hottest_player: null,
+  closest_to_level_up: null,
+};
+
+const fmtInt = (n: number) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+const fmtDec = (n: number, d = 1) => Number(n || 0).toFixed(d).replace('.', ',');
+const fmtDelta = (n: number) => {
+  const v = Math.round(Number(n || 0));
+  return v > 0 ? `+${v}` : String(v);
+};
+const deltaClass = (n: number) => (n > 0 ? 'is-pos' : n < 0 ? 'is-neg' : 'is-flat');
+const rankClass = (r: number) => (r === 1 ? 'is-gold' : r === 2 ? 'is-silver' : r === 3 ? 'is-bronze' : '');
+const initialsOf = (nick: string) =>
+  String(nick || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('') || '?';
+const cleanMap = (m: string) => String(m || '').replace(/^de_/, '') || 'Mapa';
+const matchTooltip = (rm: RecentMatch) => {
+  const res = rm.win > 0 ? 'Vitória' : 'Derrota';
+  return `${cleanMap(rm.map)} • ${res} (${fmtDelta(rm.diff)} pts → ${fmtInt(rm.points)})`;
+};
+
+const highest = summary.highest_player as { nick: string; level: number; current_points: number } | null;
+const closest = summary.closest_to_level_up as {
+  nick: string;
+  level: number;
+  next_level: number;
+  points_to_next: number;
+  progress_pct: number;
+  current_points: number;
+} | null;
+const hottest = summary.hottest_player as {
+  nick: string;
+  recent_5_delta: number;
+  current_points: number;
+  level: number;
+} | null;
+---
+
+<Layout title="Leveis & Pontos GC — CS2 Discordial">
+  <NavBar active="niveis" />
+  <main class="page-shell">
+    <header class="hero-shell">
+      <div>
+        <div class="hero-kicker">CS2 Discordial • Gamers Club</div>
+        <h1 class="hero-title">Leveis &amp; Pontos GC</h1>
+        <p class="hero-subtitle">Ranking atual do squad com badge de level, pontuação oficial, variação recente e progresso na faixa.</p>
+      </div>
+      <div class="hero-actions">
+        <span class="pill pill-orange tabular">
+          Média Ativa: Lv {fmtDec(summary.squad_avg_level, 1)} • {fmtInt(summary.squad_avg_points)} pts
+        </span>
+        <span class="pill pill-sky">Gamers Club</span>
+      </div>
+    </header>
+
+    <section class="highlight-grid" aria-label="Destaques de Level GC">
+      <article class="metric-card" data-accent="orange">
+        <div class="metric-top">
+          <span class="metric-label">Maior Pontuação</span>
+          <span class="metric-badge">TOP #1</span>
+        </div>
+        <div class="metric-value">{highest ? highest.nick : '-'}</div>
+        <div class="metric-sub tabular">
+          {highest ? `Lv ${highest.level} • ${fmtInt(highest.current_points)} pts` : '-'}
+        </div>
+      </article>
+
+      <article class="metric-card" data-accent="emerald">
+        <div class="metric-top">
+          <span class="metric-label">Mais Perto de Subir</span>
+          <span class="metric-badge">UP</span>
+        </div>
+        <div class="metric-value">{closest ? closest.nick : '-'}</div>
+        <div class="metric-sub tabular">
+          {closest ? `Faltam ~${fmtInt(closest.points_to_next)} pts p/ Lv ${closest.next_level}` : '-'}
+        </div>
+      </article>
+
+      <article class="metric-card" data-accent="sky">
+        <div class="metric-top">
+          <span class="metric-label">Melhor Fase (5J)</span>
+          <span class="metric-badge">MOMENTO</span>
+        </div>
+        <div class="metric-value">{hottest ? hottest.nick : '-'}</div>
+        <div class="metric-sub tabular">
+          {hottest ? `${fmtDelta(hottest.recent_5_delta)} pts nos últimos 5 jogos` : '-'}
+        </div>
+      </article>
+
+      <article class="metric-card" data-accent="violet">
+        <div class="metric-top">
+          <span class="metric-label">Média Squad Ativo</span>
+          <span class="metric-badge tabular">{summary.active_count} ATIVOS</span>
+        </div>
+        <div class="metric-value tabular">Lv {fmtDec(summary.squad_avg_level, 1)}</div>
+        <div class="metric-sub tabular">
+          {fmtInt(summary.squad_avg_points)} pts • {summary.latest_month || 'GC'}
+        </div>
+      </article>
+    </section>
+
+    <section class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">Exibir</span>
+        <div class="segmented" role="group" aria-label="Filtro de atividade">
+          <button type="button" class="seg-btn is-active" data-filter="all">Todos ({summary.total_count})</button>
+          <button type="button" class="seg-btn" data-filter="active">Ativos ({summary.active_count})</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label" for="lv-sort-select">Ordenar</label>
+        <select id="lv-sort-select" class="month-select">
+          <option value="points" selected>Pontos atuais ↓</option>
+          <option value="level">Level GC ↓</option>
+          <option value="delta5">Saldo (5 jogos) ↓</option>
+          <option value="closest">Mais perto de subir ↑</option>
+        </select>
+        <span class="perf-badge mono" id="lv-perf-badge">SSR estático • 0 ms</span>
+      </div>
+    </section>
+
+    <section class="gc-rank-list" id="gc-rank-list" aria-label="Ranking de Leveis e Pontos GC">
+      {players.map((p) => {
+        const prog = p.progress;
+        const pct = prog.is_max_level ? 100 : prog.range_aligned ? prog.progress_pct : 0;
+        const barColor = prog.range_aligned || prog.is_max_level ? p.tier.color : '#52525b';
+        return (
+          <article class={`gc-rank-card ${p.is_active ? '' : 'is-inactive'}`} data-active={p.is_active ? '1' : '0'}>
+            <div class={`gc-rank-pos tabular ${rankClass(p.rank)}`}>#{p.rank}</div>
+
+            <div class="gc-rank-identity">
+              <div class="gc-rank-avatar-wrap">
+                <span class="gc-rank-initials" aria-hidden="true">{initialsOf(p.nick)}</span>
+                {p.avatar_url && (
+                  <img
+                    class="gc-rank-avatar"
+                    src={p.avatar_url}
+                    alt={p.nick}
+                    loading="lazy"
+                    onerror="this.style.display='none'"
+                  />
+                )}
+              </div>
+
+              <div class="gc-rank-name-block">
+                <div class="gc-rank-name-row">
+                  <span class="gc-rank-nick">{p.nick}</span>
+                  {p.has_win_streak > 0 && (
+                    <span class="gc-lv-chip is-streak" title="Em sequência de vitórias na Gamers Club">🔥 Streak</span>
+                  )}
+                  {!p.is_active && (
+                    <span class="gc-lv-chip is-inactive-tag" title={`Última partida GC em ${p.last_month}`}>
+                      Inativo • {p.last_month}
+                    </span>
+                  )}
+                </div>
+                <div class="gc-rank-meta tabular">
+                  Pico: {fmtInt(p.peak_points)} pts • {fmtInt(p.total_gc_matches)} jogos GC • {fmtDec(p.gc_win_rate, 1)}% WR
+                </div>
+              </div>
+            </div>
+
+            <div
+              class={`gc-lv-shield tier-${p.tier.tier}`}
+              title={`Level ${p.level} (${p.tier.label})`}
+            >
+              <span class="gc-lv-shield-kicker">LV</span>
+              <span class="gc-lv-shield-num tabular">{p.level}</span>
+            </div>
+
+            <div class="gc-rank-points-block">
+              <div class="gc-rank-points tabular">
+                {fmtInt(p.current_points)} <span class="gc-rank-pts-unit">pts</span>
+              </div>
+              <div class="gc-rank-deltas">
+                <span class={`gc-delta-pill tabular ${deltaClass(p.last_match_diff)}`} title="Variação da última partida GC">
+                  Últ. {fmtDelta(p.last_match_diff)}
+                </span>
+                <span class={`gc-delta-pill tabular ${deltaClass(p.recent_5_delta)}`} title="Saldo somado das últimas 5 partidas GC">
+                  5J {fmtDelta(p.recent_5_delta)}
+                </span>
+                {p.month_matches > 0 && (
+                  <span class={`gc-delta-pill tabular ${deltaClass(p.month_delta)}`} title={`Saldo em ${p.latest_month} (${p.month_matches} jogos)`}>
+                    Mês {fmtDelta(p.month_delta)}
+                  </span>
+                )}
+              </div>
+              {p.recent_matches.length > 0 && (
+                <div class="gc-form-dots" aria-label="Últimas partidas GC">
+                  {p.recent_matches.map((rm) => (
+                    <span
+                      class={`gc-form-dot ${rm.win > 0 ? 'is-win' : 'is-loss'}`}
+                      title={matchTooltip(rm)}
+                    >
+                      {rm.win > 0 ? 'V' : 'D'}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div class="gc-rank-progress-block">
+              {prog.is_max_level ? (
+                <>
+                  <div class="gc-prog-labels tabular">
+                    <span>Lv 21 ({fmtInt(prog.min_points)}+)</span>
+                    <span>100%</span>
+                  </div>
+                  <div class="gc-prog-track">
+                    <div class="gc-prog-fill" style={`width:100%;background:${barColor};`}></div>
+                  </div>
+                  <div class="gc-prog-caption is-max">Nível Máximo GC (Hall of Fame)</div>
+                </>
+              ) : prog.range_aligned ? (
+                <>
+                  <div class="gc-prog-labels tabular">
+                    <span>Lv {p.level} ({fmtInt(prog.min_points)})</span>
+                    <span class="gc-prog-pct">{fmtDec(prog.progress_pct, 0)}%</span>
+                    <span>Lv {prog.next_level} ({fmtInt(prog.max_points ?? 0)})</span>
+                  </div>
+                  <div class="gc-prog-track">
+                    <div class="gc-prog-fill" style={`width:${pct.toFixed(1)}%;background:${barColor};`}></div>
+                  </div>
+                  <div class="gc-prog-caption tabular">
+                    Faltam ~<strong>{fmtInt(prog.points_to_next)} pts</strong> p/ Lv {prog.next_level}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div class="gc-prog-labels tabular">
+                    <span>Lv {p.level}</span>
+                    <span>—</span>
+                  </div>
+                  <div class="gc-prog-track">
+                    <div class="gc-prog-fill" style="width:0%;background:#52525b;"></div>
+                  </div>
+                  <div class="gc-prog-caption is-muted">Faixa estimada indisponível (perfil inativo)</div>
+                </>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </section>
+
+    <section class="surface-card gc-levels-note">
+      <p>
+        <strong>Como os dados são calculados:</strong> a pontuação atual (<code>pts</code>), o pico histórico e as variações recentes vêm diretamente do histórico oficial de partidas da Gamers Club no banco de dados (<code>ratingPlayer</code> / <code>ratingDiff</code>). O badge de level prioriza o último level oficial registrado no scoreboard da partida. Como a Gamers Club não publica uma tabela fixa de pontos por level, a barra de progresso dentro da faixa é <em>estimada</em> e calibrada a partir das transições reais de level observadas nas partidas do squad.
+      </p>
+    </section>
+  </main>
+
+  <script id="gc-levels-data" type="application/json" set:html={JSON.stringify(levelsData)}></script>
+  <script>
+    const DATA = JSON.parse(document.getElementById('gc-levels-data')?.textContent || '{}');
+    const ALL_PLAYERS = Array.isArray(DATA.players) ? DATA.players : [];
+    const state = { filter: 'all', sort: 'points' };
+
+    const fmtInt = (v) => Math.round(Number(v || 0)).toLocaleString('pt-BR');
+    const fmtDec = (v, d = 1) => Number(v || 0).toFixed(d).replace('.', ',');
+    const fmtDelta = (v) => {
+      const n = Math.round(Number(v || 0));
+      return n > 0 ? `+${n}` : String(n);
+    };
+    const deltaClass = (v) => (v > 0 ? 'is-pos' : v < 0 ? 'is-neg' : 'is-flat');
+    const rankClass = (r) => (r === 1 ? 'is-gold' : r === 2 ? 'is-silver' : r === 3 ? 'is-bronze' : '');
+    const initialsOf = (nick) =>
+      String(nick || '?')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part.charAt(0).toUpperCase())
+        .join('') || '?';
+    const cleanMap = (m) => String(m || '').replace(/^de_/, '') || 'Mapa';
+
+    function makeEl(tag, cls, text) {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function renderCard(p) {
+      const card = makeEl('article', `gc-rank-card${p.is_active ? '' : ' is-inactive'}`);
+      card.setAttribute('data-active', p.is_active ? '1' : '0');
+
+      const pos = makeEl('div', `gc-rank-pos tabular ${rankClass(p.rank)}`.trim(), `#${p.rank}`);
+      card.appendChild(pos);
+
+      // Identity
+      const identity = makeEl('div', 'gc-rank-identity');
+      const avWrap = makeEl('div', 'gc-rank-avatar-wrap');
+      const initials = makeEl('span', 'gc-rank-initials', initialsOf(p.nick));
+      initials.setAttribute('aria-hidden', 'true');
+      avWrap.appendChild(initials);
+      if (p.avatar_url) {
+        const img = document.createElement('img');
+        img.className = 'gc-rank-avatar';
+        img.src = String(p.avatar_url);
+        img.alt = String(p.nick || '');
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+        });
+        avWrap.appendChild(img);
+      }
+      identity.appendChild(avWrap);
+
+      const nameBlock = makeEl('div', 'gc-rank-name-block');
+      const nameRow = makeEl('div', 'gc-rank-name-row');
+      nameRow.appendChild(makeEl('span', 'gc-rank-nick', String(p.nick || '')));
+      if (Number(p.has_win_streak || 0) > 0) {
+        const streak = makeEl('span', 'gc-lv-chip is-streak', '🔥 Streak');
+        streak.title = 'Em sequência de vitórias na Gamers Club';
+        nameRow.appendChild(streak);
+      }
+      if (!p.is_active) {
+        const tag = makeEl('span', 'gc-lv-chip is-inactive-tag', `Inativo • ${p.last_month || ''}`);
+        tag.title = `Última partida GC em ${p.last_month || ''}`;
+        nameRow.appendChild(tag);
+      }
+      nameBlock.appendChild(nameRow);
+      nameBlock.appendChild(
+        makeEl(
+          'div',
+          'gc-rank-meta tabular',
+          `Pico: ${fmtInt(p.peak_points)} pts • ${fmtInt(p.total_gc_matches)} jogos GC • ${fmtDec(p.gc_win_rate, 1)}% WR`
+        )
+      );
+      identity.appendChild(nameBlock);
+      card.appendChild(identity);
+
+      // Level shield
+      const tier = p.tier || { tier: 'beginner', label: 'Iniciante', color: '#94a3b8' };
+      const shield = makeEl('div', `gc-lv-shield tier-${tier.tier}`);
+      shield.title = `Level ${p.level} (${tier.label})`;
+      shield.appendChild(makeEl('span', 'gc-lv-shield-kicker', 'LV'));
+      shield.appendChild(makeEl('span', 'gc-lv-shield-num tabular', String(p.level)));
+      card.appendChild(shield);
+
+      // Points & deltas
+      const ptsBlock = makeEl('div', 'gc-rank-points-block');
+      const ptsLine = makeEl('div', 'gc-rank-points tabular', `${fmtInt(p.current_points)} `);
+      ptsLine.appendChild(makeEl('span', 'gc-rank-pts-unit', 'pts'));
+      ptsBlock.appendChild(ptsLine);
+
+      const deltas = makeEl('div', 'gc-rank-deltas');
+      const dLast = makeEl('span', `gc-delta-pill tabular ${deltaClass(p.last_match_diff)}`, `Últ. ${fmtDelta(p.last_match_diff)}`);
+      dLast.title = 'Variação da última partida GC';
+      deltas.appendChild(dLast);
+      const d5 = makeEl('span', `gc-delta-pill tabular ${deltaClass(p.recent_5_delta)}`, `5J ${fmtDelta(p.recent_5_delta)}`);
+      d5.title = 'Saldo somado das últimas 5 partidas GC';
+      deltas.appendChild(d5);
+      if (Number(p.month_matches || 0) > 0) {
+        const dMo = makeEl('span', `gc-delta-pill tabular ${deltaClass(p.month_delta)}`, `Mês ${fmtDelta(p.month_delta)}`);
+        dMo.title = `Saldo em ${p.latest_month || ''} (${p.month_matches} jogos)`;
+        deltas.appendChild(dMo);
+      }
+      ptsBlock.appendChild(deltas);
+
+      if (Array.isArray(p.recent_matches) && p.recent_matches.length > 0) {
+        const dots = makeEl('div', 'gc-form-dots');
+        dots.setAttribute('aria-label', 'Últimas partidas GC');
+        for (const rm of p.recent_matches) {
+          const isWin = Number(rm.win || 0) > 0;
+          const dot = makeEl('span', `gc-form-dot ${isWin ? 'is-win' : 'is-loss'}`, isWin ? 'V' : 'D');
+          dot.title = `${cleanMap(rm.map)} • ${isWin ? 'Vitória' : 'Derrota'} (${fmtDelta(rm.diff)} pts → ${fmtInt(rm.points)})`;
+          dots.appendChild(dot);
+        }
+        ptsBlock.appendChild(dots);
+      }
+      card.appendChild(ptsBlock);
+
+      // Progress block
+      const prog = p.progress || {};
+      const progBlock = makeEl('div', 'gc-rank-progress-block');
+      const labels = makeEl('div', 'gc-prog-labels tabular');
+      const track = makeEl('div', 'gc-prog-track');
+      const fill = makeEl('div', 'gc-prog-fill');
+
+      if (prog.is_max_level) {
+        labels.appendChild(makeEl('span', '', `Lv 21 (${fmtInt(prog.min_points)}+)`));
+        labels.appendChild(makeEl('span', '', '100%'));
+        fill.style.width = '100%';
+        fill.style.background = tier.color;
+        track.appendChild(fill);
+        progBlock.appendChild(labels);
+        progBlock.appendChild(track);
+        progBlock.appendChild(makeEl('div', 'gc-prog-caption is-max', 'Nível Máximo GC (Hall of Fame)'));
+      } else if (prog.range_aligned) {
+        labels.appendChild(makeEl('span', '', `Lv ${p.level} (${fmtInt(prog.min_points)})`));
+        labels.appendChild(makeEl('span', 'gc-prog-pct', `${fmtDec(prog.progress_pct, 0)}%`));
+        labels.appendChild(makeEl('span', '', `Lv ${prog.next_level} (${fmtInt(prog.max_points || 0)})`));
+        fill.style.width = `${Number(prog.progress_pct || 0).toFixed(1)}%`;
+        fill.style.background = tier.color;
+        track.appendChild(fill);
+        progBlock.appendChild(labels);
+        progBlock.appendChild(track);
+        const cap = makeEl('div', 'gc-prog-caption tabular', 'Faltam ~');
+        cap.appendChild(makeEl('strong', '', `${fmtInt(prog.points_to_next)} pts`));
+        cap.appendChild(document.createTextNode(` p/ Lv ${prog.next_level}`));
+        progBlock.appendChild(cap);
+      } else {
+        labels.appendChild(makeEl('span', '', `Lv ${p.level}`));
+        labels.appendChild(makeEl('span', '', '—'));
+        fill.style.width = '0%';
+        fill.style.background = '#52525b';
+        track.appendChild(fill);
+        progBlock.appendChild(labels);
+        progBlock.appendChild(track);
+        progBlock.appendChild(makeEl('div', 'gc-prog-caption is-muted', 'Faixa estimada indisponível (perfil inativo)'));
+      }
+      card.appendChild(progBlock);
+      return card;
+    }
+
+    function renderList() {
+      const t0 = performance.now();
+      const box = document.getElementById('gc-rank-list');
+      if (!box) return;
+
+      let list = ALL_PLAYERS.filter((p) => (state.filter === 'active' ? Boolean(p.is_active) : true));
+      list = [...list].sort((a, b) => {
+        if (state.sort === 'level') {
+          return Number(b.level) - Number(a.level) || Number(b.current_points) - Number(a.current_points);
+        }
+        if (state.sort === 'delta5') {
+          return Number(b.recent_5_delta) - Number(a.recent_5_delta) || Number(b.current_points) - Number(a.current_points);
+        }
+        if (state.sort === 'closest') {
+          const score = (item) => {
+            const pr = item.progress || {};
+            if (pr.is_max_level || !pr.range_aligned) return 999999;
+            return Number(pr.points_to_next || 999999);
+          };
+          return score(a) - score(b) || Number(b.current_points) - Number(a.current_points);
+        }
+        return Number(b.current_points) - Number(a.current_points) || Number(b.level) - Number(a.level);
+      });
+
+      while (box.firstChild) box.removeChild(box.firstChild);
+      for (const p of list) box.appendChild(renderCard(p));
+
+      document.querySelectorAll('[data-filter]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-filter') === state.filter);
+      });
+
+      const badge = document.getElementById('lv-perf-badge');
+      if (badge) {
+        const dt = Math.max(0.1, performance.now() - t0);
+        badge.textContent = `${list.length} jogadores • ${dt.toFixed(1)} ms`;
+      }
+    }
+
+    document.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-filter');
+        if (next === 'all' || next === 'active') {
+          state.filter = next;
+          renderList();
+        }
+      });
+    });
+
+    const sortSel = document.getElementById('lv-sort-select');
+    if (sortSel) {
+      sortSel.addEventListener('change', (ev) => {
+        state.sort = ev.target.value;
+        renderList();
+      });
+    }
+  </script>
+</Layout>

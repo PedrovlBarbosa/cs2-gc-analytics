@@ -11,6 +11,13 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from analytics.gc_glossary import get_glossary_payload
+from analytics.gc_levels import (
+    GC_LEVEL_THRESHOLDS,
+    compute_level_progress,
+    get_gc_level_tier,
+    infer_level_from_points,
+    resolve_current_gc_level,
+)
 from analytics.metrics import (
     calculate_hitbox_distribution,
     classify_map_tier,
@@ -25,6 +32,7 @@ from database import (
     get_core_players_stats,
     get_core_squad_totals,
     get_gc_advanced_squad_stats,
+    get_gc_levels_snapshot,
     get_gc_squad_scoreboards_map,
     get_leetify_profiles,
     get_matches_by_month,
@@ -1168,13 +1176,168 @@ def export_matches_data(output_path: str = "web/src/data/matches.json", limit: i
     return payload
 
 
+def _resolve_snapshot_level(item: Dict[str, Any]) -> Tuple[int, str]:
+    pts = _safe_int(item.get("current_points"))
+    last_sb_raw = item.get("last_sb_level")
+    last_sb_level = _safe_int(last_sb_raw) if last_sb_raw is not None and _safe_int(last_sb_raw) > 0 else None
+    stored_raw = item.get("stored_level")
+    stored_level = _safe_int(stored_raw) if stored_raw is not None and _safe_int(stored_raw) > 0 else None
+    last_diff = _safe_int(item.get("last_match_diff"))
+
+    if last_sb_level is not None and not bool(item.get("last_sb_is_latest")):
+        bounds = GC_LEVEL_THRESHOLDS.get(last_sb_level)
+        if bounds is not None:
+            low, high = bounds
+            if pts >= low and (high is None or pts < high):
+                return (last_sb_level, "scoreboard")
+        return (infer_level_from_points(pts), "estimated")
+
+    return resolve_current_gc_level(pts, last_sb_level, last_diff, stored_level)
+
+
+def build_gc_levels_payload(raw_players: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Build ranked GC levels and rating points payload without mutating raw_players."""
+    enriched: List[Dict[str, Any]] = []
+    for raw in raw_players or []:
+        pts = _safe_int(raw.get("current_points"))
+        level, level_source = _resolve_snapshot_level(raw)
+        progress = compute_level_progress(level, pts)
+        tier = get_gc_level_tier(level)
+        recent_raw = raw.get("recent_matches") if isinstance(raw.get("recent_matches"), list) else []
+        recent_clean = [
+            {
+                "match_id": str(rm.get("match_id") or ""),
+                "map": str(rm.get("map") or ""),
+                "win": _safe_int(rm.get("win")),
+                "diff": _safe_int(rm.get("diff")),
+                "points": _safe_int(rm.get("points")),
+                "played_at": str(rm.get("played_at") or ""),
+                "month": str(rm.get("month") or ""),
+            }
+            for rm in recent_raw
+            if isinstance(rm, dict)
+        ]
+        enriched.append(
+            sanitize_for_json(
+                {
+                    "nick": str(raw.get("nick") or ""),
+                    "player_id": _safe_int(raw.get("player_id")),
+                    "avatar_url": str(raw.get("avatar_url") or ""),
+                    "level": level,
+                    "level_source": level_source,
+                    "tier": tier,
+                    "current_points": pts,
+                    "last_match_diff": _safe_int(raw.get("last_match_diff")),
+                    "last_match_win": _safe_int(raw.get("last_match_win")),
+                    "last_played_at": str(raw.get("last_played_at") or ""),
+                    "last_month": str(raw.get("last_month") or ""),
+                    "has_win_streak": _safe_int(raw.get("has_win_streak")),
+                    "recent_matches": recent_clean,
+                    "recent_5_delta": _safe_int(raw.get("recent_5_delta")),
+                    "month_delta": _safe_int(raw.get("month_delta")),
+                    "month_matches": _safe_int(raw.get("month_matches")),
+                    "peak_points": _safe_int(raw.get("peak_points")),
+                    "min_points": _safe_int(raw.get("min_points")),
+                    "total_gc_matches": _safe_int(raw.get("total_gc_matches")),
+                    "gc_wins": _safe_int(raw.get("gc_wins")),
+                    "gc_win_rate": round(_safe_float(raw.get("gc_win_rate")), 1),
+                    "is_active": bool(raw.get("is_active")),
+                    "latest_month": str(raw.get("latest_month") or ""),
+                    "progress": progress,
+                }
+            )
+        )
+
+    enriched.sort(
+        key=lambda p: (-_safe_int(p["current_points"]), -_safe_int(p["level"]), str(p["nick"]).lower())
+    )
+    ranked = [{**p, "rank": idx} for idx, p in enumerate(enriched, 1)]
+
+    active_players = [p for p in ranked if p["is_active"]]
+    avg_pool = active_players if active_players else ranked
+    latest_month = max((p["latest_month"] for p in ranked if p["latest_month"]), default="")
+
+    highest = ranked[0] if ranked else None
+    hottest = (
+        max(active_players, key=lambda p: (_safe_int(p["recent_5_delta"]), _safe_int(p["current_points"])))
+        if active_players
+        else None
+    )
+    closest_candidates = [
+        p
+        for p in active_players
+        if p["progress"]["range_aligned"]
+        and not p["progress"]["is_max_level"]
+        and _safe_int(p["progress"]["points_to_next"]) > 0
+    ]
+    closest = (
+        min(closest_candidates, key=lambda p: (_safe_int(p["progress"]["points_to_next"]), -_safe_int(p["current_points"])))
+        if closest_candidates
+        else None
+    )
+
+    summary = {
+        "active_count": len(active_players),
+        "total_count": len(ranked),
+        "latest_month": latest_month,
+        "squad_avg_points": round(sum(_safe_int(p["current_points"]) for p in avg_pool) / len(avg_pool)) if avg_pool else 0,
+        "squad_avg_level": round(sum(_safe_int(p["level"]) for p in avg_pool) / len(avg_pool), 1) if avg_pool else 0.0,
+        "highest_player": (
+            {"nick": highest["nick"], "level": highest["level"], "current_points": highest["current_points"]}
+            if highest
+            else None
+        ),
+        "hottest_player": (
+            {
+                "nick": hottest["nick"],
+                "recent_5_delta": hottest["recent_5_delta"],
+                "current_points": hottest["current_points"],
+                "level": hottest["level"],
+            }
+            if hottest
+            else None
+        ),
+        "closest_to_level_up": (
+            {
+                "nick": closest["nick"],
+                "level": closest["level"],
+                "next_level": closest["progress"]["next_level"],
+                "points_to_next": closest["progress"]["points_to_next"],
+                "progress_pct": closest["progress"]["progress_pct"],
+                "current_points": closest["current_points"],
+            }
+            if closest
+            else None
+        ),
+    }
+
+    return sanitize_for_json(
+        {
+            "generatedAt": datetime.now(timezone.utc).isoformat(),
+            "summary": summary,
+            "players": ranked,
+        }
+    )
+
+
+def export_gc_levels_data(output_path: str = "web/src/data/gc-levels.json") -> Dict[str, Any]:
+    """Export current GC levels and rating points ranking to a static JSON file."""
+    raw_players = get_gc_levels_snapshot()
+    payload = build_gc_levels_payload(raw_players)
+    out_file = Path(output_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return payload
+
+
 def export_all_site_data(data_dir: str = "web/src/data") -> Dict[str, Any]:
-    """Export all 7 tabs JSON files into data_dir."""
+    """Export all site JSON files into data_dir."""
     base = Path(data_dir)
     squad = export_poc_data(str(base / "squad-poc.json"))
     maps = export_maps_data(str(base / "maps.json"))
     profiles = export_profiles_data(str(base / "profiles.json"))
     gc_adv = export_gc_advanced_data(str(base / "gc-advanced.json"))
+    gc_levels = export_gc_levels_data(str(base / "gc-levels.json"))
     leetify = export_leetify_data(str(base / "leetify.json"))
     matches = export_matches_data(str(base / "matches.json"))
     return {
@@ -1182,6 +1345,7 @@ def export_all_site_data(data_dir: str = "web/src/data") -> Dict[str, Any]:
         "maps": maps,
         "profiles": profiles,
         "gcAdvanced": gc_adv,
+        "gcLevels": gc_levels,
         "leetify": leetify,
         "matches": matches,
     }
@@ -1190,7 +1354,7 @@ def export_all_site_data(data_dir: str = "web/src/data") -> Dict[str, Any]:
 if __name__ == "__main__":
     target_dir = os.environ.get("SITE_DATA_DIR", "web/src/data")
     export_all_site_data(target_dir)
-    for fname in ("squad-poc.json", "maps.json", "profiles.json", "gc-advanced.json", "leetify.json", "matches.json"):
+    for fname in ("squad-poc.json", "maps.json", "profiles.json", "gc-advanced.json", "gc-levels.json", "leetify.json", "matches.json"):
         fpath = Path(target_dir) / fname
         raw_bytes = fpath.read_bytes()
         gz_bytes = gzip.compress(raw_bytes, compresslevel=9)

@@ -2458,3 +2458,151 @@ def get_gc_advanced_squad_stats(month: Optional[str] = None, db_path: str = DB_P
         df["top_weapon"] = df["player_id"].map(lambda x: top_weapon.get(int(x), ""))
     conn.close()
     return df
+
+
+def _previous_month_str(month_str: str) -> str:
+    """Return the 'YYYY-MM' string immediately before month_str, or '' if invalid."""
+    try:
+        parts = str(month_str).split("-")
+        year, month = int(parts[0]), int(parts[1])
+        if month <= 1:
+            return f"{year - 1:04d}-12"
+        return f"{year:04d}-{month - 1:02d}"
+    except (ValueError, IndexError, TypeError):
+        return ""
+
+
+def get_gc_levels_snapshot(db_path: str = DB_PATH) -> List[Dict[str, Any]]:
+    """Return raw per-player GC rating points, recent deltas, and scoreboard levels for CORE_PLAYERS."""
+    conn = get_connection(db_path)
+    try:
+        placeholders = ",".join(["?" for _ in CORE_PLAYERS])
+        rows = conn.execute(
+            f"""
+            SELECT
+                p.player_id,
+                p.nick,
+                p.level AS stored_level,
+                p.avatar_url AS player_avatar_url,
+                m.match_id,
+                m.month,
+                m.map,
+                m.win,
+                m.rating_player,
+                m.rating_diff,
+                m.rating_points AS m_rating_points,
+                m.played_at,
+                s.level AS sb_level,
+                s.avatar_url AS sb_avatar_url,
+                s.rating_points AS sb_rating_points,
+                s.has_win_streak AS sb_has_win_streak
+            FROM players p
+            JOIN matches m ON p.player_id = m.player_id
+            LEFT JOIN gc_match_scoreboard s
+                ON m.match_id = s.match_id AND m.player_id = s.player_id
+            WHERE p.nick IN ({placeholders})
+              AND m.platform = 'GC'
+              AND m.rating_player > 0
+            ORDER BY
+                p.nick ASC,
+                m.month DESC,
+                COALESCE(NULLIF(m.played_at, ''), m.month || '-01T00:00:00Z') DESC,
+                CAST(m.match_id AS INTEGER) DESC
+            """,
+            list(CORE_PLAYERS),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        return []
+
+    latest_month = max((str(r["month"] or "") for r in rows), default="")
+    active_months = {m for m in (latest_month, _previous_month_str(latest_month)) if m}
+
+    grouped: Dict[str, List[sqlite3.Row]] = {}
+    for r in rows:
+        grouped.setdefault(str(r["nick"]), []).append(r)
+
+    def _effective_diff(row: sqlite3.Row) -> int:
+        sb_rp = row["sb_rating_points"]
+        if sb_rp is not None and int(sb_rp or 0) != 0:
+            return int(sb_rp)
+        m_rp = row["m_rating_points"]
+        if m_rp is not None and int(m_rp or 0) != 0:
+            return int(m_rp)
+        m_rd = row["rating_diff"]
+        return int(m_rd or 0) if m_rd is not None else 0
+
+    snapshots: List[Dict[str, Any]] = []
+    for nick, prows in grouped.items():
+        latest = prows[0]
+        last_sb_level: Optional[int] = None
+        last_sb_is_latest = False
+        avatar_url = str(latest["player_avatar_url"] or "").strip()
+
+        for idx, r in enumerate(prows):
+            sb_lv = r["sb_level"]
+            if last_sb_level is None and sb_lv is not None and int(sb_lv or 0) > 0:
+                last_sb_level = int(sb_lv)
+                last_sb_is_latest = idx == 0
+            sb_av = str(r["sb_avatar_url"] or "").strip()
+            if sb_av and (not avatar_url or avatar_url == str(latest["player_avatar_url"] or "").strip()):
+                avatar_url = sb_av
+                if last_sb_level is not None:
+                    break
+            elif last_sb_level is not None and avatar_url:
+                break
+
+        recent_matches = [
+            {
+                "match_id": str(r["match_id"]),
+                "map": str(r["map"] or ""),
+                "win": int(r["win"] or 0),
+                "diff": _effective_diff(r),
+                "points": int(r["rating_player"] or 0),
+                "played_at": str(r["played_at"] or ""),
+                "month": str(r["month"] or ""),
+            }
+            for r in prows[:5]
+        ]
+
+        points_list = [int(r["rating_player"] or 0) for r in prows]
+        total_matches = len(prows)
+        gc_wins = sum(1 for r in prows if int(r["win"] or 0) > 0)
+        month_rows = [r for r in prows if str(r["month"] or "") == latest_month]
+
+        last_month = str(latest["month"] or "")
+        stored_lv_raw = latest["stored_level"]
+        stored_level = int(stored_lv_raw) if stored_lv_raw is not None and int(stored_lv_raw or 0) > 0 else None
+        has_win_streak = int(latest["sb_has_win_streak"] or 0) if latest["sb_level"] is not None else 0
+
+        snapshots.append(
+            {
+                "nick": nick,
+                "player_id": int(latest["player_id"]),
+                "avatar_url": avatar_url,
+                "stored_level": stored_level,
+                "current_points": int(latest["rating_player"] or 0),
+                "last_match_diff": _effective_diff(latest),
+                "last_match_win": int(latest["win"] or 0),
+                "last_played_at": str(latest["played_at"] or ""),
+                "last_month": last_month,
+                "last_sb_level": last_sb_level,
+                "last_sb_is_latest": last_sb_is_latest,
+                "has_win_streak": has_win_streak,
+                "recent_matches": recent_matches,
+                "recent_5_delta": sum(item["diff"] for item in recent_matches),
+                "month_delta": sum(_effective_diff(r) for r in month_rows),
+                "month_matches": len(month_rows),
+                "peak_points": max(points_list),
+                "min_points": min(points_list),
+                "total_gc_matches": total_matches,
+                "gc_wins": gc_wins,
+                "gc_win_rate": round(gc_wins / total_matches * 100.0, 1) if total_matches > 0 else 0.0,
+                "is_active": last_month in active_months,
+                "latest_month": latest_month,
+            }
+        )
+
+    return snapshots

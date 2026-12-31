@@ -1,6 +1,6 @@
 ---
 interface Props {
-  active: 'squad' | 'comparativo' | 'gc' | 'leetify' | 'perfil' | 'mapas' | 'partidas';
+  active: 'squad' | 'comparativo' | 'gc' | 'niveis' | 'leetify' | 'perfil' | 'mapas' | 'partidas';
 }
 
 const { active } = Astro.props;
@@ -9,6 +9,7 @@ const activeLinks = [
   { id: 'squad', label: 'Squad', href: '/' },
   { id: 'comparativo', label: 'Comparativo', href: '/comparativo' },
   { id: 'gc', label: 'GC Avançado', href: '/gc' },
+  { id: 'niveis', label: 'Leveis GC', href: '/niveis' },
   { id: 'leetify', label: 'Leetify', href: '/leetify' },
   { id: 'perfil', label: 'Perfil', href: '/perfil' },
   { id: 'mapas', label: 'Mapas', href: '/mapas' },
